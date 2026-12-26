@@ -3,6 +3,29 @@
 本插件的版本号同时出现在 `package.json` 与 `index.js` 的 `PLUGIN_VERSION`（测试会断言两者一致），
 设置页「状态」里显示的版本号来自后者。
 
+## 1.0.1 — 2026-12-27
+
+### 修复：插件包上限默认 20 MiB 过低导致自动同步 / 导出报 `PLUGIN_TOO_LARGE`
+
+- **现象**：设置页状态与错误提示「插件包总大小超过上限（20 MiB），已放弃本次同步」，
+  自动同步持续失败；导出整合包同样被拦。
+- **根因**：默认 `maxPluginBytes` 为 20 MiB、`PLUGIN_MAX_FILES` 为 2,000，是只含少数插件时的旧值；
+  当前 real profile 有 24 个本地插件，原始文件合计 **25,215,940 字节（约 24.05 MiB）/ 1,373 个文件**
+  （压缩后的 `plugins.zip` 为 11,170,420 字节），仅因原始体积超过 20 MiB 就被拒绝。且按 id 定向的
+  profile patch 把旧默认值 20 MiB / 64 MiB 写死，单改代码默认值对已有 profile 也不生效。
+- **修复**：
+  - `maxPluginBytes` 默认 20 MiB → **128 MiB**；`maxArtifactBytes` 默认 64 MiB → **128 MiB**（避免
+    上限高于下载上限）；`PLUGIN_MAX_FILES` 2,000 → **10,000**；`cordis.patch.yml` 默认值与代码同步。
+  - **旧默认迁移**：`resolveOptions()` 中等于旧默认 `20971520` / `67108864` 的值按新默认 128 MiB 处理，
+    其它自定义值原样保留（`effectivePluginMaxBytes` / `effectiveArtifactMaxBytes` 可单测）；
+    旧 profile patch 不再把同步卡死。本机 desktop profile 的 `env-sync` 行也同步改为 `134217728`。
+  - 报错可判读：大小超限显示「当前 N 字节 / 上限 M 字节（约 M MiB）」；文件数超限显示「当前 N 个 /
+    上限 M 个」，不再错误提示调大 `maxPluginBytes`（它控制字节数，不控制文件数）。
+  - 自动同步启动后约 1.5 秒补一次检查（原仅 60 秒轮询 / 文件变化触发），失败状态在重启后更快重试清除。
+- **测试**：新增 `test/size-limits.test.mjs` 5 项（新默认常量、旧默认自动迁移、自定义保留、
+  21 MiB 真实文件在默认上限下打包成功、超限字节/文件数报错原文、`cordis.patch.yml` 防漂移）；
+  全量 `node --test` **113 项通过 / 0 失败**；静态门禁与发布门禁通过。版本 1.0.0 → 1.0.1（补丁档）。
+
 ## 1.0.0 — 2026-12-27
 
 ### 整体变化：插件更名为「环境同步与整合包」（`dsh-env-sync`）

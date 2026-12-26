@@ -130,7 +130,7 @@ export function resolveBaseUrl(options) {
 export const REMOTE_LAYOUT_VERSION = 'v1';
 
 /** 插件版本（与 package.json 对齐，测试会断言）。 */
-export const PLUGIN_VERSION = '1.0.0';
+export const PLUGIN_VERSION = '1.0.1';
 
 /** profile 目录里参与同步的配置文件。 */
 export const PROFILE_CONFIG_FILES = [
@@ -161,9 +161,18 @@ const AUTO_SYNC_DEBOUNCE_MS = 1500;
 const AUTO_SYNC_MAX_WAIT_MS = 10_000;
 const AUTO_SYNC_POLL_MS = 60_000;
 
-/** 插件包收集的上限（可由配置放宽）。 */
-const PLUGIN_MAX_FILES = 2000;
-const PLUGIN_MAX_BYTES = 20 * 1024 * 1024;
+/**
+ * 插件包收集的默认上限（真实工作区 24 个插件约 24 MiB / 1373 个文件，旧默认 20 MiB 会误伤）。
+ *
+ * `maxPluginBytes` 可由配置覆盖；文件数上限是内部保护值（配置项只暴露字节上限）。
+ * 旧版本写进 profile patch 的旧默认值（20 MiB / 64 MiB）在 resolveOptions 里按遗留默认
+ * 跟随新默认，避免升级后仍被旧默认卡住。
+ */
+export const PLUGIN_MAX_FILES = 10_000;
+export const PLUGIN_MAX_BYTES = 128 * 1024 * 1024;
+export const ARTIFACT_MAX_BYTES = 128 * 1024 * 1024;
+export const LEGACY_PLUGIN_MAX_BYTES = 20 * 1024 * 1024;
+export const LEGACY_ARTIFACT_MAX_BYTES = 64 * 1024 * 1024;
 const PLUGIN_EXCLUDED_DIRS = new Set(['node_modules', '.git', '.scratch', '.pnpm', '.plugin-manager', '.cache']);
 const PLUGIN_EXCLUDED_FILE = /(?:\.log|\.tmp|Thumbs\.db|\.DS_Store)$/iu;
 
@@ -203,9 +212,9 @@ export const Config = z.object({
   syncCredentials: z.boolean().default(true).volatile(),
   /** HTTP 超时（毫秒）。 */
   timeoutMs: z.number().step(1).min(1000).default(30_000),
-  /** 单个 artifact 的下载上限（字节）。 */
-  maxArtifactBytes: z.number().step(1).min(1024).default(64 * 1024 * 1024),
-  /** 单个插件包的大小上限（字节）。 */
+  /** 单个 artifact 的下载上限（字节）；旧默认 64 MiB 自动跟随新默认。 */
+  maxArtifactBytes: z.number().step(1).min(1024).default(ARTIFACT_MAX_BYTES),
+  /** 插件包原始总大小上限（字节）；旧默认 20 MiB 自动跟随新默认。 */
   maxPluginBytes: z.number().step(1).min(1024).default(PLUGIN_MAX_BYTES),
   /** 备份保留份数。 */
   backupKeep: z.number().step(1).min(1).default(5),
@@ -429,6 +438,33 @@ export async function resolveDshVersion(ctx) {
 /** 暴露给设置页/测试的导出模式常量。 */
 export const EXPORT_MODES = Object.freeze({ full: EXPORT_MODE_FULL, sanitized: EXPORT_MODE_SANITIZED });
 
+/**
+ * 解析有效的插件包总大小上限。
+ *
+ * 旧版本按 id 定向 patch 时会把当时的默认值（20 MiB）整块写进 profile；
+ * 这个值在升级后不应继续卡住同步，因此等于旧默认时按新默认处理。其它显式自定义值原样保留。
+ *
+ * @param {unknown} raw 配置值。
+ * @returns {number} 字节。
+ */
+export function effectivePluginMaxBytes(raw) {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0 || value === LEGACY_PLUGIN_MAX_BYTES) return PLUGIN_MAX_BYTES;
+  return value;
+}
+
+/**
+ * 解析有效的单个 artifact 下载上限；旧默认 64 MiB 按新默认处理，其它显式自定义值保留。
+ *
+ * @param {unknown} raw 配置值。
+ * @returns {number} 字节。
+ */
+export function effectiveArtifactMaxBytes(raw) {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0 || value === LEGACY_ARTIFACT_MAX_BYTES) return ARTIFACT_MAX_BYTES;
+  return value;
+}
+
 /** 当前的配置快照（每次动作现读，保证表单改了立即生效）。 */
 export function resolveOptions(ctx, config) {
   return {
@@ -442,8 +478,8 @@ export function resolveOptions(ctx, config) {
     autoSync: readOption(config, 'autoSync', true) !== false,
     syncCredentials: readOption(config, 'syncCredentials', true) !== false,
     timeoutMs: Number(readOption(config, 'timeoutMs', 30_000)),
-    maxArtifactBytes: Number(readOption(config, 'maxArtifactBytes', 64 * 1024 * 1024)),
-    maxPluginBytes: Number(readOption(config, 'maxPluginBytes', PLUGIN_MAX_BYTES)),
+    maxArtifactBytes: effectiveArtifactMaxBytes(readOption(config, 'maxArtifactBytes', ARTIFACT_MAX_BYTES)),
+    maxPluginBytes: effectivePluginMaxBytes(readOption(config, 'maxPluginBytes', PLUGIN_MAX_BYTES)),
     backupKeep: Number(readOption(config, 'backupKeep', 5)),
     exportDir: String(readOption(config, 'exportDir', '')),
   };
@@ -644,13 +680,13 @@ async function walkPluginPackage(root, budget, warnings) {
       }
       if (budget.files >= budget.maxFiles) {
         throw new SyncError(
-          `插件包文件数超过上限（${budget.maxFiles} 个），已放弃本次同步；可在 cordis.patch.yml 调大 maxPluginBytes 或精简插件`,
+          `插件包文件数将超过上限（当前 ${budget.files + 1} 个 / 上限 ${budget.maxFiles} 个），已放弃本次同步；请精简插件目录（如测试或构建产物）`,
           'PLUGIN_TOO_LARGE',
         );
       }
       if (budget.bytes + stat.size > budget.maxBytes) {
         throw new SyncError(
-          `插件包总大小超过上限（${Math.floor(budget.maxBytes / 1024 / 1024)} MiB），已放弃本次同步；可在 cordis.patch.yml 调大 maxPluginBytes`,
+          `插件包总大小将超过上限（当前 ${budget.bytes + stat.size} 字节 / 上限 ${budget.maxBytes} 字节，约 ${(budget.maxBytes / 1024 / 1024).toFixed(0)} MiB），已放弃本次同步；请精简插件目录或在 cordis.patch.yml 调大 maxPluginBytes`,
           'PLUGIN_TOO_LARGE',
         );
       }
@@ -674,6 +710,7 @@ async function walkPluginPackage(root, budget, warnings) {
  * @param {string} options.dshVersion DSH 版本（可空）。
  * @param {boolean} options.syncCredentials 是否同步 `.credentials.yaml`。
  * @param {number} options.maxPluginBytes 插件包总大小上限。
+ * @param {number} [options.maxPluginFiles] 插件包文件数上限（默认 PLUGIN_MAX_FILES，测试/内部用）。
  * @returns {Promise<object>} 快照对象。
  */
 export async function buildLocalSnapshot(options) {
@@ -689,7 +726,10 @@ export async function buildLocalSnapshot(options) {
   const budget = {
     files: 0,
     bytes: 0,
-    maxFiles: PLUGIN_MAX_FILES,
+    maxFiles:
+      Number.isInteger(options.maxPluginFiles) && options.maxPluginFiles > 0
+        ? options.maxPluginFiles
+        : PLUGIN_MAX_FILES,
     maxBytes: Number.isFinite(options.maxPluginBytes) && options.maxPluginBytes > 0 ? options.maxPluginBytes : PLUGIN_MAX_BYTES,
   };
   const localPlugins = await listLocalPluginDirs(profileDir);
@@ -1734,6 +1774,9 @@ export function startAutoSync(ctx, config, runtime) {
 
   const poll = setInterval(() => schedule(), AUTO_SYNC_POLL_MS);
   disposers.push(() => clearInterval(poll));
+  // 启动后也走一次 debounce 检查：上次自动同步失败（lastError）时不必等满 60 秒轮询，
+  // 也让「配置没变但上次失败」在重启后能自动补传；runOnce 内部仍按 snapshotId 去重。
+  schedule();
 
   return () => {
     disposed = true;

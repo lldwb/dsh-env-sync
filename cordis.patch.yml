@@ -16,7 +16,7 @@
         autoSync: true
         syncCredentials: true
         timeoutMs: 30000
-        maxArtifactBytes: 67108864
-        maxPluginBytes: 20971520
+        maxArtifactBytes: 134217728
+        maxPluginBytes: 134217728
         backupKeep: 5
         exportDir: ''
