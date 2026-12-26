@@ -1,5 +1,5 @@
 /**
- * dsh-webdav-sync —— 端到端集成测试。
+ * dsh-env-sync —— 端到端集成测试。
  *
  * 不连接真实 WebDAV：起一个本地 `node:http` 的 WebDAV mock（PROPFIND/MKCOL/
  * PUT/GET/HEAD），配一份临时 DSH_HOME 与 profile，然后走真实代码路径：
@@ -150,7 +150,7 @@ const fixtures = {};
 const HOME_PATCH_ORIGINAL = '- id: shared-home\n  config:\n    enabled: true\n';
 
 before(async () => {
-  fixtures.root = await mkdtemp(path.join(tmpdir(), 'dsh-webdav-sync-test-'));
+  fixtures.root = await mkdtemp(path.join(tmpdir(), 'dsh-env-sync-test-'));
   fixtures.dshHome = path.join(fixtures.root, 'home');
   fixtures.profileDir = path.join(fixtures.dshHome, 'profiles', 'test-profile');
   fixtures.pluginDir = path.join(fixtures.root, 'plugins', 'demo-plugin');

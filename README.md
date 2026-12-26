@@ -1,4 +1,4 @@
-# dsh-webdav-sync
+# dsh-env-sync
 
 > 通过 WebDAV 在多台设备之间同步 **DeepSeek Harness（DSH）的配置与插件**（**不同步会话**），
 > 并把当前环境导出成可自恢复 / 可脱敏分享的 **环境整合包（EXE）**。
@@ -56,8 +56,8 @@ plugin_manager install_bundle <本仓库目录的绝对路径>
 
 **方式二：手动 link**
 
-1. 在 profile 的 `package.json` 的 `dependencies` 里加 `"dsh-webdav-sync": "link:<本仓库绝对路径>"`，
-   并把 `dsh-webdav-sync` 加进 `dsh.profile.bundles`；
+1. 在 profile 的 `package.json` 的 `dependencies` 里加 `"dsh-env-sync": "link:<本仓库绝对路径>"`，
+   并把 `dsh-env-sync` 加进 `dsh.profile.bundles`；
 2. 在 profile 目录运行一次 `pnpm install`；
 3. 重启 DSH。
 
@@ -68,8 +68,8 @@ plugin_manager install_bundle <本仓库目录的绝对路径>
 npm install     # 或 pnpm install
 ```
 
-装好后打开「设置 → 插件」，应能看到「WebDAV 云同步」组合包卡片；进入该卡片，在组件行
-`webdav-sync` 上点「配置」进入设置页。
+装好后打开「设置 → 插件」，应能看到「环境同步与整合包」组合包卡片；进入该卡片，在组件行
+`env-sync` 上点「配置」进入设置页。
 
 ## 生效方式
 
@@ -84,8 +84,8 @@ npm install     # 或 pnpm install
 
 ## 配置
 
-设置页：**设置 → 插件 → WebDAV 云同步 → 组件行 `webdav-sync` → 配置**。页面注册在官方插件页的
-`plugins.row.config` 槽位（key 为 `dsh-webdav-sync#webdav-sync`），按本包导出的 schemastery
+设置页：**设置 → 插件 → 环境同步与整合包 → 组件行 `env-sync` → 配置**。页面注册在官方插件页的
+`plugins.row.config` 槽位（key 为 `dsh-env-sync#env-sync`），按本包导出的 schemastery
 `Config` 字段自定义绘制（Host 已关闭自动生成页）。也可以直接改 `cordis.patch.yml`：
 
 | 字段 | 默认 | 含义 |
@@ -355,7 +355,7 @@ plugins.zip       # 插件包快照（<包名>/... + _plugins.json 记录原路�
 
 包根 `icon.svg`（36×36、透明底、官方 artwork 调色板）在插件页卡片、详情页头图与「包含的组件」行生效
 （`package.json` 的 `"icon": "./icon.svg"`）。client 半还把同一份字节以 data URI 登记进
-`globalThis.__DSH_PLUGIN_ITEM_ARTWORK__['webdav-sync']`，以兼容查询该注册表的插件页实现；官方插件页的
+`globalThis.__DSH_PLUGIN_ITEM_ARTWORK__['env-sync']`，以兼容查询该注册表的插件页实现；官方插件页的
 卡片/行图标由包根 `icon.svg` 提供。
 
 改图标的顺序：改 `icon.svg` → `node <devkit>/scripts/embed-plugin-artwork.mjs .`（同步 `client.js` 的
@@ -376,7 +376,7 @@ node --check client.js
 目录结构：
 
 ```text
-dsh-webdav-sync/
+dsh-env-sync/
 ├── index.js            # Host 半：Config、同步编排、RPC 通道、自动同步
 ├── client.js           # 浏览器半：设置页（手写 ModuleLoader bundle）
 ├── bootstrap/
@@ -399,8 +399,8 @@ dsh-webdav-sync/
 
 ## 仓库
 
-- 仓库：<https://github.com/lldwb/dsh-webdav-sync>（**公开**，MIT 许可证）
-- 问题反馈：<https://github.com/lldwb/dsh-webdav-sync/issues>
+- 仓库：<https://github.com/lldwb/dsh-env-sync>（**公开**，MIT 许可证）
+- 问题反馈：<https://github.com/lldwb/dsh-env-sync/issues>
 - 变更历史见 [CHANGELOG.md](CHANGELOG.md)
 
 参考项目：[cc-switch](https://github.com/farion1231/cc-switch)（WebDAV 同步协议与设置页交互的灵感来源）。

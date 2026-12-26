@@ -1,5 +1,5 @@
 /**
- * dsh-webdav-sync —— RPC 通道的路由级契约（接线级）。
+ * dsh-env-sync —— RPC 通道的路由级契约（接线级）。
  *
  * 锁住两件在 DSH 0.3.0-rc.1 上会**静默失效**的事：
  *
@@ -11,7 +11,7 @@
  *    `cannot get property "connection.authentication" without inject`，表现是已通过前置
  *    认证的同源请求被回 500。夹具把 `admit` 做成**一调就抛**，正常请求必须仍然 200。
  *
- * 真机证据（沙箱 web）：修复前 `POST /dsh-webdav-sync/status` 返回
+ * 真机证据（沙箱 web）：修复前 `POST /dsh-env-sync/status` 返回
  * `500 admission failed: Error: cannot get property "connection.authentication" without inject`。
  */
 

@@ -3,10 +3,10 @@
  *
  * DSH 0.3.0-rc.4 的插件页把第三方配置页从 `plugins.item`（只列随附官方插件）迁到
  * `plugins.row.config`（key = `<包名>#<行 id>`）与 `plugins.bundle.config`（key = 包名）。
- * 本包只有一行 Host 插件（包名 `dsh-webdav-sync`、行 id `webdav-sync`），因此：
+ * 本包只有一行 Host 插件（包名 `dsh-env-sync`、行 id `env-sync`），因此：
  *
- * 1. 注册在 `plugins.row.config`，key 固定为 `dsh-webdav-sync#webdav-sync`；
- * 2. 只在 Host 提供 `webdav-sync` 设置命名空间期间注册（`configForms.whileServed`）；
+ * 1. 注册在 `plugins.row.config`，key 固定为 `dsh-env-sync#env-sync`；
+ * 2. 只在 Host 提供 `env-sync` 设置命名空间期间注册（`configForms.whileServed`）；
  * 3. `PluginConfigViewProps` 的 `view: 'summary'` 返回一句话，`view: 'page'` 渲染带保存/动作
  *    的完整表单（使用 controller 注入的 face，不依赖旧 `plugins.item` 的 id/label/order）；
  * 4. 旧 `plugins.item` 注册与字面量不再残留。
@@ -92,7 +92,7 @@ function loadClientModule() {
   vm.createContext(sandbox);
   vm.runInContext(clientSource, sandbox, { filename: 'client.js' });
   assert.ok(loaded, 'client.js 必须调用 window.__ModuleLoader__.load()');
-  assert.equal(loaded.id, 'dsh-webdav-sync');
+  assert.equal(loaded.id, 'dsh-env-sync');
 
   const exports = loaded.factory((specifier) => {
     if (specifier === 'react/jsx-runtime') return jsxRuntime;
@@ -146,7 +146,7 @@ function mountClient(options = {}) {
     },
     configForms: {
       get: (ns) => {
-        assert.equal(ns, 'webdav-sync');
+        assert.equal(ns, 'env-sync');
         return scope;
       },
       whileServed: (namespaces, register) => {
@@ -202,23 +202,23 @@ test('client.js 注册到官方 plugins.row.config 槽位，不残留 plugins.it
   assert.equal(registrations.length, 1);
   const [{ options }] = registrations;
   assert.equal(options.name, 'plugins.row.config');
-  assert.equal(options.key, 'dsh-webdav-sync#webdav-sync');
+  assert.equal(options.key, 'dsh-env-sync#env-sync');
   assert.equal(options.key, exports.ROW_CONFIG_KEY);
-  assert.equal(options.locale, 'settings.webdavSync');
+  assert.equal(options.locale, 'settings.envSync');
   assert.equal('id' in options, false, 'row.config 是 keyed 槽位，不应带旧 id');
   assert.equal('order' in options, false, 'row.config 不使用 order');
   assert.equal('label' in options, false, 'row 标题由插件页自己解析');
   assert.deepEqual(slotInjects, ['plugins.row.config']);
-  assert.deepEqual(whileServedCalls, [['webdav-sync']], '仍在 Host 提供 SETTINGS_NS 期间注册');
-  assert.equal(exports.SETTINGS_NS, 'webdav-sync');
+  assert.deepEqual(whileServedCalls, [['env-sync']], '仍在 Host 提供 SETTINGS_NS 期间注册');
+  assert.equal(exports.SETTINGS_NS, 'env-sync');
   assert.deepEqual([...exports.inject], ['slots', 'locale', 'remote', 'remote.credentials', 'configForms', 'connection']);
   assert.equal(localeRegisters.length, 1);
-  assert.equal(localeRegisters[0].ns, 'settings.webdavSync');
+  assert.equal(localeRegisters[0].ns, 'settings.envSync');
   assert.deepEqual(remoteEvents.map((item) => item.event), ['credentials/reference-updated']);
-  assert.ok(mounted.sandbox.__DSH_PLUGIN_ITEM_ARTWORK__?.['webdav-sync']?.startsWith('data:image/svg+xml;base64,'), '兼容插画登记仍保留');
+  assert.ok(mounted.sandbox.__DSH_PLUGIN_ITEM_ARTWORK__?.['env-sync']?.startsWith('data:image/svg+xml;base64,'), '兼容插画登记仍保留');
 
   // 注释/文档明确记录了新键与槽位含义。
-  assert.ok(clientSource.includes('dsh-webdav-sync#webdav-sync'));
+  assert.ok(clientSource.includes('dsh-env-sync#env-sync'));
 
   // 释放 effect，避免 controller 的状态轮询 timer 让测试进程保持存活。
   for (const dispose of mounted.disposers.splice(0).reverse()) dispose();
@@ -234,10 +234,10 @@ test('summary 视图返回一句描述，page 视图渲染完整 SettingsForm �
   for (const key of ['save', 'test', 'upload', 'download', 'exportFull', 'exportSanitized', 'reveal', 'edit', 'resetField', 'discard']) {
     assert.equal(typeof face[key], 'function', `注入面缺少 ${key}`);
   }
-  assert.equal(typeof face.hooks?.webdavSync?.set, 'function');
+  assert.equal(typeof face.hooks?.envSync?.set, 'function');
 
   const selected = [];
-  const useWebdavSync = (selector) => {
+  const useEnvSync = (selector) => {
     selected.push(true);
     return selector(state);
   };
@@ -264,10 +264,10 @@ test('summary 视图返回一句描述，page 视图渲染完整 SettingsForm �
     lastExportPath: '',
   };
 
-  const summary = component({ view: 'summary', t, useWebdavSync });
+  const summary = component({ view: 'summary', t, useEnvSync });
   assert.equal(summary, 'T:description');
 
-  const page = component({ view: 'page', t, useWebdavSync, ...face });
+  const page = component({ view: 'page', t, useEnvSync, ...face });
   assert.equal(page.type, mounted.P.SettingsForm);
   assert.equal(page.props.state, state);
   assert.equal(typeof page.props.onSave, 'function');
@@ -301,7 +301,7 @@ test('summary 视图返回一句描述，page 视图渲染完整 SettingsForm �
     buttons.map((button) => button.props.children),
     ['T:exportSanitized', 'T:exportFull'],
   );
-  const dirField = exportChildren.find((child) => child && child.props && child.props.id === 'webdav-sync-export-dir');
+  const dirField = exportChildren.find((child) => child && child.props && child.props.id === 'env-sync-export-dir');
   assert.ok(dirField, '导出区必须包含导出目录输入框');
   assert.equal(typeof dirField.props.onEdit, 'function');
   assert.equal(typeof dirField.props.onReset, 'function');
@@ -353,7 +353,7 @@ test('导出动作：先保存表单再调用 export RPC（sanitized / full）�
   await face.exportSanitized();
   assert.equal(exportedValues.length, 1);
   assert.equal(JSON.stringify(exportedValues[0]), JSON.stringify({ mode: 'sanitized' }));
-  let snapshot = face.hooks.webdavSync.get();
+  let snapshot = face.hooks.envSync.get();
   assert.equal(snapshot.action, null);
   assert.equal(snapshot.lastExportPath, 'E:\\packs\\share.exe');
   assert.equal(snapshot.exportMessage.tone, 'success');
@@ -368,7 +368,7 @@ test('导出动作：先保存表单再调用 export RPC（sanitized / full）�
   await face.exportFull();
   assert.equal(exportedValues.length, 2);
   assert.equal(JSON.stringify(exportedValues[1]), JSON.stringify({ mode: 'full' }));
-  snapshot = face.hooks.webdavSync.get();
+  snapshot = face.hooks.envSync.get();
   assert.equal(snapshot.lastExportPath, 'E:\\packs\\full.exe');
   assert.match(snapshot.exportMessage.text, /T:exportFullSuccess/u);
   assert.match(snapshot.exportMessage.text, /E:\\packs\\full\.exe/u);

@@ -62,7 +62,7 @@ async function rejectsWith(promise, pattern) {
 
 /** 建一个临时目录，并在测试结束后清理。 */
 async function makeTempDir(t) {
-  const dir = await mkdtemp(join(tmpdir(), 'dsh-webdav-sync-test-'));
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-env-sync-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }

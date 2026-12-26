@@ -1,4 +1,4 @@
-// dsh-webdav-sync 环境整合包（EXE）的 Windows 引导器。
+// dsh-env-sync 环境整合包（EXE）的 Windows 引导器。
 //
 // 由 lib/export.mjs 在导出时用 .NET Framework 自带的 csc.exe 编译，然后拼在
 // payload.zip 前面（尾部 56 字节记录 payload 的 SHA-256/长度/偏移与 magic）。

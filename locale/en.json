@@ -1,10 +1,10 @@
 {
   "meta": {
-    "title": "WebDAV cloud sync",
+    "title": "Environment sync & packs",
     "description": "Sync DSH configuration and plugins over WebDAV and export self-restoring or sanitized environment packs (EXE)."
   },
   "settings": {
-    "title": "WebDAV cloud sync",
+    "title": "Environment sync & packs",
     "description": "Sync configuration and plugins over WebDAV and export self-restoring or sanitized environment packs (EXE)."
   }
 }

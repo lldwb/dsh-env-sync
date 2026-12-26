@@ -27,7 +27,7 @@ const clientPath = path.join(packageRoot, 'client.js');
 const iconPath = path.join(packageRoot, 'icon.svg');
 
 /** 插件行 id：与 Host 行的设置命名空间同名，也是插画注册键。 */
-const SLOT_ID = 'webdav-sync';
+const SLOT_ID = 'env-sync';
 
 /** 图标准入上限，与 `readPluginMeta` 的 MAX_ICON_BYTES 一致。 */
 const MAX_ICON_BYTES = 256 * 1024;
@@ -101,7 +101,7 @@ test('ITEM_ARTWORK_URI 与包根 icon.svg 逐字节一致', () => {
 
 test('apply 在注入 effect 里登记卡片插画', () => {
   assert.ok(
-    clientSource.includes(`ctx.effect(() => registerItemArtwork(), 'dsh-webdav-sync: 卡片插画');`),
+    clientSource.includes(`ctx.effect(() => registerItemArtwork(), 'dsh-env-sync: 卡片插画');`),
     'apply() 必须用 ctx.effect 登记插画，随插件卸载回滚',
   );
 });

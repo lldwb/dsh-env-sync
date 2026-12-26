@@ -1,5 +1,5 @@
 /**
- * `dsh-webdav-sync` —— Host 半。
+ * `dsh-env-sync` —— Host 半。
  *
  * 通过 WebDAV 在多设备之间同步 DeepSeek Harness 的**配置**与**插件包**，
  * **不同步会话**。同步机制参考 CC Switch（`farion1231/cc-switch`）的 WebDAV
@@ -29,7 +29,7 @@
  *
  * ## 通道
  *
- * 浏览器半（`client.js`）通过 DSH 的 Connection RPC 通道 `/dsh-webdav-sync`
+ * 浏览器半（`client.js`）通过 DSH 的 Connection RPC 通道 `/dsh-env-sync`
  * 调用这里：`ctx.connection.rpc.handle(RPC_CHANNEL, handler)`。handler 返回
  * `{ ok: true, value }` 或 `{ ok: false, error: { code, message, details: {} } }`
  * —— 后者是 Connection 信封的硬要求，`details` 必须是对象。
@@ -41,7 +41,7 @@
  * 防止文件系统事件丢失。判断「是否变化」用本地快照的 snapshotId 与上次成功
  * 同步记录比较，所以不会产生无意义的上传。
  *
- * @module dsh-webdav-sync
+ * @module dsh-env-sync
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -84,13 +84,13 @@ import {
 // ─── 常量 ────────────────────────────────────────────────────
 
 /** Cordis 插件名；同时是 Loader 行 id 与设置命名空间。 */
-export const name = 'webdav-sync';
+export const name = 'env-sync';
 
 /** 本插件的设置命名空间（= Loader 行 id，不是包名）。 */
 export const SETTINGS_NAMESPACE = name;
 
 /** 浏览器半调用本插件动作的 Connection RPC 通道。 */
-export const RPC_CHANNEL = '/dsh-webdav-sync';
+export const RPC_CHANNEL = '/dsh-env-sync';
 
 /** 默认的 WebDAV 密码凭据引用。 */
 export const DEFAULT_PASSWORD_REF = 'DSH_WEBDAV_SYNC_PASSWORD';
@@ -130,7 +130,7 @@ export function resolveBaseUrl(options) {
 export const REMOTE_LAYOUT_VERSION = 'v1';
 
 /** 插件版本（与 package.json 对齐，测试会断言）。 */
-export const PLUGIN_VERSION = '0.3.0';
+export const PLUGIN_VERSION = '1.0.0';
 
 /** profile 目录里参与同步的配置文件。 */
 export const PROFILE_CONFIG_FILES = [
@@ -175,7 +175,7 @@ const MAX_MANIFEST_BYTES = 1024 * 1024;
 /**
  * 该行的 Config schema。
  *
- * `.volatile()` 的字段会出现在「设置 → 插件 → WebDAV 云同步」表单里，保存后
+ * `.volatile()` 的字段会出现在「设置 → 插件 → 环境同步与整合包」表单里，保存后
  * 立即生效（值解析成带 `.get()` 的活引用）；非 volatile 的是加载期配置，只能
  * 在 `cordis.patch.yml` 里改。
  *
@@ -871,7 +871,7 @@ export async function installFallbackDependencies(ctx, input) {
       output: output.slice(-600),
     };
     results.push(item);
-    ctx.logger?.info?.(`[webdav-sync] 依赖安装 ${target.label}: ${item.ok ? 'ok' : `failed(${code})`}`);
+    ctx.logger?.info?.(`[env-sync] 依赖安装 ${target.label}: ${item.ok ? 'ok' : `failed(${code})`}`);
   }
   return { attempted: true, ok: results.every((item) => item.ok), results };
 }
@@ -1078,7 +1078,7 @@ export async function uploadSnapshot(ctx, options, control = {}) {
       lastSkipRemoteDevice: typeof remoteManifest.deviceName === 'string' ? remoteManifest.deviceName : '',
     }).catch(() => {});
     ctx.logger?.warn?.(
-      `[webdav-sync] 自动同步已跳过：远端有来自 ${remoteManifest.deviceName || '其它设备'} 的更新（${String(remoteManifest.snapshotId).slice(0, 8)}），请先「从云端下载」或手动上传覆盖`,
+      `[env-sync] 自动同步已跳过：远端有来自 ${remoteManifest.deviceName || '其它设备'} 的更新（${String(remoteManifest.snapshotId).slice(0, 8)}），请先「从云端下载」或手动上传覆盖`,
     );
     return {
       action: 'upload',
@@ -1212,7 +1212,7 @@ export async function downloadSnapshot(ctx, options) {
     });
     localSnapshotId = rebuilt.snapshotId;
   } catch (error) {
-    ctx.logger?.warn?.(`[webdav-sync] 下载后重建本地快照失败，自动同步可能误判一次: ${error?.message ?? error}`);
+    ctx.logger?.warn?.(`[env-sync] 下载后重建本地快照失败，自动同步可能误判一次: ${error?.message ?? error}`);
   }
 
   const now = Math.floor(Date.now() / 1000);
@@ -1591,7 +1591,7 @@ export function createRpcHandler(ctx, config, runtime) {
           // 忽略
         }
         try {
-          ctx.logger?.warn?.(`[webdav-sync] ${endpoint} 失败: ${publicError.message}`);
+          ctx.logger?.warn?.(`[env-sync] ${endpoint} 失败: ${publicError.message}`);
         } catch {
           // 忽略
         }
@@ -1677,7 +1677,7 @@ export function startAutoSync(ctx, config, runtime) {
         maxPluginBytes: options.maxPluginBytes,
       });
       if (snapshot.warnings.length > 0) {
-        for (const warning of snapshot.warnings) ctx.logger?.debug?.(`[webdav-sync] 自动同步: ${warning}`);
+        for (const warning of snapshot.warnings) ctx.logger?.debug?.(`[env-sync] 自动同步: ${warning}`);
       }
       if (lastAttemptSnapshotId === snapshot.snapshotId) return;
       if (state.lastLocalSnapshotId === snapshot.snapshotId) return; // 与上次成功同步一致
@@ -1686,14 +1686,14 @@ export function startAutoSync(ctx, config, runtime) {
       // 不完整（例如刚做过跨机恢复），覆盖会把对方的好数据冲掉。
       const result = await uploadSnapshot(ctx, options, { allowOverwriteRemote: false });
       if (result.skipped === true) {
-        ctx.logger?.warn?.('[webdav-sync] 自动同步已跳过（远端有其它设备的更新）');
+        ctx.logger?.warn?.('[env-sync] 自动同步已跳过（远端有其它设备的更新）');
       } else {
-        ctx.logger?.info?.(`[webdav-sync] 自动同步已上传 ${result.files} 个文件（snapshot ${String(result.snapshotId).slice(0, 8)}）`);
+        ctx.logger?.info?.(`[env-sync] 自动同步已上传 ${result.files} 个文件（snapshot ${String(result.snapshotId).slice(0, 8)}）`);
       }
     } catch (error) {
       lastAttemptSnapshotId = null; // 失败后允许下一轮轮询重试（60s 轮询天然限流）
       const publicError = toPublicError(error);
-      ctx.logger?.warn?.(`[webdav-sync] 自动同步失败: ${publicError.message}`);
+      ctx.logger?.warn?.(`[env-sync] 自动同步失败: ${publicError.message}`);
       await patchState(dshHome, {
         lastError: `自动同步失败: ${publicError.message}`,
         lastErrorAt: Math.floor(Date.now() / 1000),
@@ -1722,10 +1722,10 @@ export function startAutoSync(ctx, config, runtime) {
       const watcher = watch(dir, { recursive: scope === 'profile' }, (eventType, filename) => {
         if (shouldTriggerForPath(filename ?? undefined, scope)) schedule();
       });
-      watcher.on('error', (error) => ctx.logger?.debug?.(`[webdav-sync] 目录监听失败 ${dir}: ${error?.message ?? error}`));
+      watcher.on('error', (error) => ctx.logger?.debug?.(`[env-sync] 目录监听失败 ${dir}: ${error?.message ?? error}`));
       disposers.push(() => watcher.close());
     } catch (error) {
-      ctx.logger?.debug?.(`[webdav-sync] 无法监听 ${dir}: ${error?.message ?? error}`);
+      ctx.logger?.debug?.(`[env-sync] 无法监听 ${dir}: ${error?.message ?? error}`);
     }
   };
 
@@ -1876,7 +1876,7 @@ export function installRpcChannel(ctx, config, runtime) {
           return () => {};
         }
       }
-    }, 'webdav-sync: rpc channel');
+    }, 'env-sync: rpc channel');
   });
 }
 
@@ -1893,7 +1893,7 @@ export function apply(ctx, config) {
   ctx.inject?.(['settings'], (settingsCtx) => {
     settingsCtx.effect(
       () => settingsCtx.settings.configure({ auto: false }, ctx.fiber),
-      'webdav-sync: settings presentation policy',
+      'env-sync: settings presentation policy',
     );
   });
 
@@ -1901,7 +1901,7 @@ export function apply(ctx, config) {
   installRpcChannel(ctx, config, runtime);
 
   // 自动同步（配置变化上传）。
-  ctx.effect(() => startAutoSync(ctx, config, runtime), 'webdav-sync: auto sync');
+  ctx.effect(() => startAutoSync(ctx, config, runtime), 'env-sync: auto sync');
 
-  ctx.logger?.debug?.('[webdav-sync] 已加载');
+  ctx.logger?.debug?.('[env-sync] 已加载');
 }

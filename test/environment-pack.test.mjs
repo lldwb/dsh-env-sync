@@ -123,7 +123,7 @@ async function buildFixture(t) {
     path.join(profileDir, 'cordis.patch.yml'),
     [
       '# profile patch',
-      '- id: webdav-sync',
+      '- id: env-sync',
       '  config:',
       '    baseUrl: https://dav.example.com/dav/',
       `    username: ${PLANTED.email}`,

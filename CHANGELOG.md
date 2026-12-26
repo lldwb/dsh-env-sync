@@ -3,6 +3,31 @@
 本插件的版本号同时出现在 `package.json` 与 `index.js` 的 `PLUGIN_VERSION`（测试会断言两者一致），
 设置页「状态」里显示的版本号来自后者。
 
+## 1.0.0 — 2026-12-27
+
+### 整体变化：插件更名为「环境同步与整合包」（`dsh-env-sync`）
+
+扩展为「WebDAV 云同步 + 环境整合包（EXE）导出/自恢复」后，旧名 `WebDAV 云同步` 已不能覆盖能力，
+按约定 §2「整体变化」升为 `1.0.0` 并完成全链路更名：
+
+- **包与仓库**：`dsh-webdav-sync` → `dsh-env-sync`；仓库 `lldwb/dsh-webdav-sync` → `lldwb/dsh-env-sync`；
+  显示名「WebDAV 云同步」→「环境同步与整合包」（英文 `Environment sync & packs`）；本地工作目录改为
+  `E:\dsh-plugins\dsh-env-sync`。`description` / `meta` / `locale` 同步更新。
+- **运行时标识**：Loader 行 id `webdav-sync` → `env-sync`；设置命名空间 `env-sync`；RPC 通道
+  `/dsh-webdav-sync` → `/dsh-env-sync`；client `ModuleLoader` id → `dsh-env-sync`；行配置槽位 key →
+  `dsh-env-sync#env-sync`；插画兼容注册键 → `env-sync`；设置页 DOM id `webdav-sync-*` → `env-sync-*`；
+  词典命名空间 `settings.envSync`；Host 日志/诊断前缀 `[env-sync]`。
+- **刻意保留的兼容面**（避免已有数据/凭据失效）：
+  - WebDAV 远端 `manifest.json` 的 `format` 仍为 `dsh-webdav-sync`（`protocolVersion: 1`），已有远端同步数据与 0.3.0 导出的 EXE 仍兼容；
+  - WebDAV 密码凭据引用仍为 `DSH_WEBDAV_SYNC_PASSWORD`，已有凭据无需重填；
+  - 数据目录仍为 `$DSH_HOME/webdav-sync`（同步状态、备份、导出目录、`last-pack-restore.json` 沿用），已有备份与状态不迁移、不删除。
+- **迁移（破坏性）**：旧包 `dsh-webdav-sync` 不能再与行 id `webdav-sync` 配套加载；必须停用/移除旧 bundle，
+  安装并启用 `dsh-env-sync`。旧 profile 里针对 `id: webdav-sync` 的定向覆盖需改为 `id: env-sync`；
+  旧设置页槽位 key `dsh-webdav-sync#webdav-sync` 不再匹配。本机 desktop profile 已迁移到新包并验证登记。
+- **测试与静态门禁**：全量 `node --test` 仍为 **108 项通过 / 0 失败**（仅断言/夹具名称更新，脱敏、导出、
+  EXE 与恢复逻辑不变）；`check-client-bundle`、`check-plugin-locale`、`check-tool-names`、`check-plugin-lint`、
+  `check-plugin-release --remote --github` 全绿；真实 Loader web 沙箱验证新显示名、卡片与设置页。
+
 ## 0.3.0 — 2026-12-26
 
 ### 功能改造：导出环境整合包（EXE），支持完整/脱敏两种模式与新机自恢复

@@ -1,27 +1,27 @@
 /**
- * `dsh-webdav-sync` —— 浏览器半。
+ * `dsh-env-sync` —— 浏览器半。
  *
  * 手写 bundle，形态与内置设置页一致：`window.__ModuleLoader__.load({ id, factory })`
  * 配一个惰性 CJS 工厂。DSH 的模块清单会根据本包的 `dsh.client` 声明发现它，并在
- * `/plugins/dsh-webdav-sync/client.js` 上提供它。
+ * `/plugins/dsh-env-sync/client.js` 上提供它。
  *
- * 本页编辑的是 `webdav-sync` 设置命名空间，也就是 Host 半自己的 `Config`
+ * 本页编辑的是 `env-sync` 设置命名空间，也就是 Host 半自己的 `Config`
  * （见 index.js）。只有当 Host 提供该命名空间（Loader 行存在）时页面才会挂载，
  * 因此没有装这个插件的 profile 看不到任何痕迹。
  *
  * 页面注册在官方「设置 → 插件」页的 `plugins.row.config` 槽位，key 为
- * `dsh-webdav-sync#webdav-sync`（包名#行 id）：组合包页面里该行因此出现「配置」入口，
+ * `dsh-env-sync#env-sync`（包名#行 id）：组合包页面里该行因此出现「配置」入口，
  * 行详情页按 `view: 'summary' | 'page'` 分别渲染一句摘要与完整表单。
  *
  * 这里的 `require` 只解析两个说明符 —— `react/jsx-runtime` 与
  * `@deepseek-ai/dsh-client-ui-primitives` —— 二者都是 shell 自身模块表中的静态模块。
  * 也就是说本页不能直接 `require('react')`：所有本地状态（动作进行中、RPC 结果、
  * 状态轮询快照、凭据是否已配置）都放进 controller 的 snapshot store，由槽位注入的
- * `useWebdavSync` hook 推送重渲染。轮询 interval 与各类订阅都由 controller 的
+ * `useEnvSync` hook 推送重渲染。轮询 interval 与各类订阅都由 controller 的
  * `dispose()` 在插件卸载时统一清理。
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-webdav-sync',
+  id: 'dsh-env-sync',
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;
@@ -33,8 +33,8 @@ window.__ModuleLoader__.load({
     // #region locales
     /** 英文文案。 */
     const en = {
-      title: 'WebDAV cloud sync',
-      description: 'Sync DeepSeek Harness configuration and plugins across devices over WebDAV, without sessions.',
+      title: 'Environment sync & packs',
+      description: 'Sync DSH configuration and plugins over WebDAV and export self-restoring or sanitized environment packs (EXE).',
       syncType: 'Sync method',
       syncTypeWebdav: 'WebDAV',
       provider: 'Provider',
@@ -146,8 +146,8 @@ window.__ModuleLoader__.load({
 
     /** 简体中文文案。 */
     const zh = {
-      title: 'WebDAV 云同步',
-      description: '通过 WebDAV 在多设备之间同步 DeepSeek Harness 的配置与插件，不包含会话。',
+      title: '环境同步与整合包',
+      description: '通过 WebDAV 同步 DSH 配置与插件，并导出可自恢复/脱敏分享的环境整合包（EXE）。',
       syncType: '同步方式',
       syncTypeWebdav: 'WebDAV',
       provider: '服务商',
@@ -253,24 +253,24 @@ window.__ModuleLoader__.load({
     // #endregion
 
     /** 本插件拥有的词典命名空间（仅代码内词典，用于设置页正文）。 */
-    const NS = 'settings.webdavSync';
+    const NS = 'settings.envSync';
 
     /**
      * 本页面所编辑的 Host 设置命名空间。写死而不是导入：客户端包不能依赖 Host 包。
      * 它等于 Loader 行 id，也就是 Host 半的 `name` 导出。
      */
-    const SETTINGS_NS = 'webdav-sync';
+    const SETTINGS_NS = 'env-sync';
 
     /**
      * 官方插件页的行配置槽位与键（DSH 0.3.0-rc.4 的 PluginConfigViewProps 契约）。
      *
      * `plugins.row.config` 以 `<包名>#<行 id>` 为键；`plugins.bundle.config` 只用包名。
-     * 本包只有一行 Host 插件（cordis.patch.yml 的 id = webdav-sync，包名
-     * dsh-webdav-sync），所以行配置页的键固定为 `dsh-webdav-sync#webdav-sync`。
+     * 本包只有一行 Host 插件（cordis.patch.yml 的 id = env-sync，包名
+     * dsh-env-sync），所以行配置页的键固定为 `dsh-env-sync#env-sync`。
      * 旧的内置插件列表槽位只供随附官方插件使用，这里不再注册。
      */
     const ROW_CONFIG_SLOT = 'plugins.row.config';
-    const ROW_CONFIG_KEY = 'dsh-webdav-sync#webdav-sync';
+    const ROW_CONFIG_KEY = 'dsh-env-sync#env-sync';
 
     /**
      * 全局插画注册表的兼容键（沿用行 id）。
@@ -283,7 +283,7 @@ window.__ModuleLoader__.load({
      * 移入行配置页后，包根 `icon.svg` 仍负责官方插件页的卡片/行图标；这里保留登记是为了
      * 兼容读取该注册表的插件页实现。
      */
-    const ITEM_ARTWORK_ID = 'webdav-sync';
+    const ITEM_ARTWORK_ID = 'env-sync';
 
     /**
      * 卡片插画的 data URI：包根 `icon.svg` 的原始字节做 base64。
@@ -312,8 +312,8 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /** Host 半注册的 RPC 通道（`ctx.connection.rpc.handle('/dsh-webdav-sync', ...)`）。 */
-    const RPC_CHANNEL = '/dsh-webdav-sync';
+    /** Host 半注册的 RPC 通道（`ctx.connection.rpc.handle('/dsh-env-sync', ...)`）。 */
+    const RPC_CHANNEL = '/dsh-env-sync';
 
     /** WebDAV 密码的凭据引用，与 Host 配置的默认 `passwordRef` 一致。 */
     const PASSWORD_REF = 'DSH_WEBDAV_SYNC_PASSWORD';
@@ -842,7 +842,7 @@ window.__ModuleLoader__.load({
             children: t('exportHint')
           }),
           react_jsx_runtime.jsx(P.SettingsValueField, {
-            id: 'webdav-sync-export-dir',
+            id: 'env-sync-export-dir',
             label: t('exportDir'),
             hint: t('exportDirHint'),
             placeholder: t('exportDirPlaceholder'),
@@ -923,11 +923,11 @@ window.__ModuleLoader__.load({
      *
      * `props.view === 'summary'` 时插件列表只要一句话说明；详情视图渲染整张表单。
      * 组件本身不持有 hooks 之外的本地状态：动作进度、RPC 结果与轮询快照全部来自
-     * controller 注入的 `useWebdavSync` store。
+     * controller 注入的 `useEnvSync` store。
      */
-    function WebdavSyncCard(props) {
+    function EnvSyncCard(props) {
       const { t } = props;
-      const state = props.useWebdavSync((snapshot) => snapshot);
+      const state = props.useEnvSync((snapshot) => snapshot);
       if (props.view === 'summary') return t('description');
 
       const disabled = !state.writable || state.saving || state.action !== null;
@@ -949,7 +949,7 @@ window.__ModuleLoader__.load({
             react_jsx_runtime.jsx(
               SelectRow,
               {
-                id: 'webdav-sync-method',
+                id: 'env-sync-method',
                 label: t('syncType'),
                 disabled: true,
                 value: 'webdav',
@@ -962,7 +962,7 @@ window.__ModuleLoader__.load({
             react_jsx_runtime.jsx(
               SelectRow,
               {
-                id: 'webdav-sync-provider',
+                id: 'env-sync-provider',
                 label: t('provider'),
                 separator: 'bottom',
                 hint: t(preset.hintKey),
@@ -980,7 +980,7 @@ window.__ModuleLoader__.load({
             react_jsx_runtime.jsx(
               P.SettingsValueField,
               {
-                id: 'webdav-sync-base-url',
+                id: 'env-sync-base-url',
                 label: t('baseUrl'),
                 hint: t('baseUrlHint'),
                 placeholder: t('baseUrlPlaceholder'),
@@ -1001,7 +1001,7 @@ window.__ModuleLoader__.load({
             react_jsx_runtime.jsx(
               P.SettingsValueField,
               {
-                id: 'webdav-sync-username',
+                id: 'env-sync-username',
                 label: t('username'),
                 hint: t('usernameHint'),
                 placeholder: t('usernamePlaceholder'),
@@ -1022,7 +1022,7 @@ window.__ModuleLoader__.load({
             react_jsx_runtime.jsx(
               P.SettingsSecretField,
               {
-                id: 'webdav-sync-password',
+                id: 'env-sync-password',
                 label: t('password'),
                 hint: t('passwordHint'),
                 disabled: !state.passwordWritable || state.saving,
@@ -1038,7 +1038,7 @@ window.__ModuleLoader__.load({
             react_jsx_runtime.jsx(
               P.SettingsValueField,
               {
-                id: 'webdav-sync-remote-root',
+                id: 'env-sync-remote-root',
                 label: t('remoteRoot'),
                 hint: t('remoteRootHint'),
                 placeholder: t('remoteRootPlaceholder'),
@@ -1059,7 +1059,7 @@ window.__ModuleLoader__.load({
             react_jsx_runtime.jsx(
               P.SettingsValueField,
               {
-                id: 'webdav-sync-sync-profile',
+                id: 'env-sync-sync-profile',
                 label: t('syncProfile'),
                 hint: t('syncProfileHint'),
                 placeholder: t('syncProfilePlaceholder'),
@@ -1080,7 +1080,7 @@ window.__ModuleLoader__.load({
             react_jsx_runtime.jsx(
               ToggleRow,
               {
-                id: 'webdav-sync-auto-sync',
+                id: 'env-sync-auto-sync',
                 label: t('autoSync'),
                 hint: t('autoSyncHint'),
                 separator: 'top',
@@ -1095,7 +1095,7 @@ window.__ModuleLoader__.load({
             react_jsx_runtime.jsx(
               ToggleRow,
               {
-                id: 'webdav-sync-sync-credentials',
+                id: 'env-sync-sync-credentials',
                 label: t('syncCredentials'),
                 hint: t('syncCredentialsHint'),
                 separator: 'top',
@@ -1135,11 +1135,11 @@ window.__ModuleLoader__.load({
      * 页面显示的全部内容由这里的一块 snapshot store 发布：表单字段的暂存状态来自
      * {@link P.SettingsFormModel}，其余（密码是否配置、动作进度、结果文案、status
      * 轮询快照）都是本类的字段。页面组件不持有 hooks，因此每 2 秒的轮询与各类订阅
-     * 都由 {@link WebdavSyncCardController#dispose} 在插件卸载时清理。
+     * 都由 {@link EnvSyncCardController#dispose} 在插件卸载时清理。
      */
-    class WebdavSyncCardController {
+    class EnvSyncCardController {
       /**
-       * @param scope - `webdav-sync` 设置命名空间已绑定的设置作用域。
+       * @param scope - `env-sync` 设置命名空间已绑定的设置作用域。
        * @param ctx - 页面插件的上下文（`remote.credentials` 与 `connection.rpc`）。
        * @param t - 本页词典读取器。
        */
@@ -1491,7 +1491,7 @@ window.__ModuleLoader__.load({
       inject() {
         const actions = this.form.actions();
         return {
-          hooks: { webdavSync: this.store },
+          hooks: { envSync: this.store },
           ...actions,
           // actions().save 丢弃了底层 Promise；动作按钮需要等真正落盘后再调 RPC。
           save: () => this.save(),
@@ -1526,22 +1526,22 @@ window.__ModuleLoader__.load({
      */
     function apply(ctx) {
       const t = ctx.locale.bind(NS);
-      ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-webdav-sync: 词典');
-      ctx.effect(() => registerItemArtwork(), 'dsh-webdav-sync: 卡片插画');
+      ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-env-sync: 词典');
+      ctx.effect(() => registerItemArtwork(), 'dsh-env-sync: 卡片插画');
 
-      const card = new WebdavSyncCardController(ctx.configForms.get(SETTINGS_NS), ctx, t);
+      const card = new EnvSyncCardController(ctx.configForms.get(SETTINGS_NS), ctx, t);
       ctx.effect(
         () => () => {
           card.dispose();
         },
-        'dsh-webdav-sync: 表单订阅与状态轮询'
+        'dsh-env-sync: 表单订阅与状态轮询'
       );
       ctx.effect(
         () =>
           ctx.remote.$on('credentials/reference-updated', (ref) => {
             card.refreshCredential(ref);
           }),
-        'dsh-webdav-sync: 凭据失效通知'
+        'dsh-env-sync: 凭据失效通知'
       );
       ctx.effect(
         () =>
@@ -1554,11 +1554,11 @@ window.__ModuleLoader__.load({
                   locale: NS,
                   inject: () => card.inject()
                 },
-                WebdavSyncCard
+                EnvSyncCard
               )
             )
           ),
-        'dsh-webdav-sync: 行配置页'
+        'dsh-env-sync: 行配置页'
       );
     }
 
