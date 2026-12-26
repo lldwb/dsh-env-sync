@@ -44,7 +44,7 @@
  * @module dsh-webdav-sync
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, promises as fs, watch } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -65,6 +65,21 @@ import {
   verifyArtifact,
 } from './lib/snapshot.mjs';
 import { applySnapshot, ApplyError, readPluginList, writeFileAtomic } from './lib/apply.mjs';
+import {
+  EXPORT_MODE_FULL,
+  EXPORT_MODE_SANITIZED,
+  ExportError,
+  buildPackMetadata,
+  buildPayloadZip,
+  compileLauncherStub,
+  exportFileName,
+  normalizeExportMode,
+  prepareExportArtifacts,
+  readEngineSources,
+  resolveInstallerInfo,
+  summarizeRedaction,
+  writeRestoreExe,
+} from './lib/export.mjs';
 
 // ─── 常量 ────────────────────────────────────────────────────
 
@@ -115,7 +130,7 @@ export function resolveBaseUrl(options) {
 export const REMOTE_LAYOUT_VERSION = 'v1';
 
 /** 插件版本（与 package.json 对齐，测试会断言）。 */
-export const PLUGIN_VERSION = '0.2.0';
+export const PLUGIN_VERSION = '0.3.0';
 
 /** profile 目录里参与同步的配置文件。 */
 export const PROFILE_CONFIG_FILES = [
@@ -194,6 +209,8 @@ export const Config = z.object({
   maxPluginBytes: z.number().step(1).min(1024).default(PLUGIN_MAX_BYTES),
   /** 备份保留份数。 */
   backupKeep: z.number().step(1).min(1).default(5),
+  /** 环境整合包（EXE）导出目录；留空 = `$DSH_HOME/webdav-sync/exports`。 */
+  exportDir: z.string().default('').volatile(),
 });
 
 // ─── 通用小工具 ──────────────────────────────────────────────
@@ -313,6 +330,105 @@ export function backupsRoot(dshHome) {
   return path.join(syncDataDir(dshHome), 'backups');
 }
 
+/** 环境整合包的默认导出目录。 */
+export function exportsRoot(dshHome) {
+  return path.join(syncDataDir(dshHome), 'exports');
+}
+
+/**
+ * 解析环境整合包的导出目录。
+ *
+ * 空值 → `$DSH_HOME/webdav-sync/exports`；`~` 开头 → 用户主目录；
+ * 相对路径按用户主目录解析（界面里填 `Desktop\dsh-packs` 这类写法更直观）。
+ *
+ * @param {unknown} raw 配置里的 exportDir。
+ * @param {string} dshHome DSH 主目录。
+ * @returns {string} 绝对路径。
+ */
+export function resolveExportDir(raw, dshHome) {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (text.length === 0) return exportsRoot(dshHome);
+  if (text === '~') return os.homedir();
+  if (text.startsWith('~/') || text.startsWith('~\\')) return path.resolve(os.homedir(), text.slice(2));
+  if (path.isAbsolute(text)) return path.resolve(text);
+  return path.resolve(os.homedir(), text);
+}
+
+/**
+ * 读取当前运行的 DSH 版本。
+ *
+ * 桌面版环境变量 `DSH_INSTALL_DIR` 指向 app.asar 内的 `@deepseek-ai/dsh`，
+ * 读它的 package.json 即可；也支持 runtime 服务（若提供）与已安装的 CLI 兜底。
+ *
+ * @param {object} ctx Cordis 上下文。
+ * @returns {Promise<string>}
+ */
+export async function resolveDshVersion(ctx) {
+  const normalize = (value) => {
+    if (typeof value !== 'string') return '';
+    const line = value
+      .split(/\r?\n/u)
+      .map((item) => item.trim())
+      .find((item) => /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u.test(item));
+    return line ?? '';
+  };
+  try {
+    const runtime = ctx?.get?.('runtime');
+    if (runtime !== undefined && runtime !== null) {
+      if (typeof runtime.version === 'string' && normalize(runtime.version) !== '') return normalize(runtime.version);
+      if (typeof runtime.getVersion === 'function') {
+        const value = await runtime.getVersion();
+        const text = typeof value === 'string' ? value : value?.version;
+        if (normalize(text) !== '') return normalize(text);
+      }
+    }
+  } catch {
+    // 继续其它来源
+  }
+  const installDir = process.env.DSH_INSTALL_DIR;
+  if (typeof installDir === 'string' && installDir.trim().length > 0) {
+    try {
+      const pkg = JSON.parse(await fs.readFile(path.join(installDir.trim(), 'package.json'), 'utf8'));
+      if (typeof pkg?.version === 'string' && normalize(pkg.version) !== '') return normalize(pkg.version);
+    } catch {
+      // 继续兜底
+    }
+  }
+  const fromEnv = normalize(process.env.DSH_VERSION ?? '');
+  if (fromEnv !== '') return fromEnv;
+  const exePath = process.env.DSH_NODE_EXECUTABLE || process.execPath;
+  if (typeof exePath === 'string' && exePath.length > 0) {
+    const cmd = path.join(path.dirname(exePath), 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd');
+    if (existsSync(cmd)) {
+      try {
+        // Windows 上 .cmd 必须经 cmd.exe 启动；path 可能含空格（"DeepSeek Harness"），
+        // 用 cmd /s /c ""<cmd>" --version" 的包裹形式（shell:true 不替路径加引号）。
+        const result =
+          process.platform === 'win32'
+            ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `""${cmd}" --version"`], {
+                encoding: 'utf8',
+                timeout: 15_000,
+                windowsHide: true,
+                windowsVerbatimArguments: true,
+              })
+            : spawnSync(cmd, ['--version'], {
+                encoding: 'utf8',
+                timeout: 15_000,
+                windowsHide: true,
+              });
+        const parsed = normalize(result.stdout ?? '');
+        if (parsed !== '') return parsed;
+      } catch {
+        // 忽略
+      }
+    }
+  }
+  return '';
+}
+
+/** 暴露给设置页/测试的导出模式常量。 */
+export const EXPORT_MODES = Object.freeze({ full: EXPORT_MODE_FULL, sanitized: EXPORT_MODE_SANITIZED });
+
 /** 当前的配置快照（每次动作现读，保证表单改了立即生效）。 */
 export function resolveOptions(ctx, config) {
   return {
@@ -329,6 +445,7 @@ export function resolveOptions(ctx, config) {
     maxArtifactBytes: Number(readOption(config, 'maxArtifactBytes', 64 * 1024 * 1024)),
     maxPluginBytes: Number(readOption(config, 'maxPluginBytes', PLUGIN_MAX_BYTES)),
     backupKeep: Number(readOption(config, 'backupKeep', 5)),
+    exportDir: String(readOption(config, 'exportDir', '')),
   };
 }
 
@@ -352,6 +469,7 @@ export function toPublicError(error) {
   if (error instanceof SyncError) return { code: error.code, message: error.message };
   if (error instanceof WebDavError) return { code: error.code, message: error.message };
   if (error instanceof ApplyError) return { code: error.code, message: error.message };
+  if (error instanceof ExportError) return { code: error.code, message: error.message };
   const message = error instanceof Error ? error.message : String(error);
   return { code: 'SYNC_FAILED', message };
 }
@@ -1146,6 +1264,193 @@ export async function downloadSnapshot(ctx, options) {
   };
 }
 
+// ─── 环境整合包（EXE）导出 ────────────────────────────────────
+
+/**
+ * 把当前环境打包成一个可分享/自恢复的 EXE 整合包。
+ *
+ * 完整包（`full`）带 `.credentials.yaml` 与原始配置，仅供自己恢复；
+ * 脱敏包（`sanitized`）剔除凭据与敏感字段，可给朋友分享。
+ * 引导器（EXE）在目标机检测/安装 DSH、询问版本覆盖、再调用 payload 里的离线恢复引擎。
+ *
+ * @param {object} ctx Cordis 上下文。
+ * @param {object} options `resolveOptions` 的结果。
+ * @param {{
+ *   mode?: 'full'|'sanitized',
+ *   outputDir?: string,
+ *   dshVersion?: string,
+ *   installerInfo?: object|null,
+ *   skipInstallerLookup?: boolean,
+ *   installerTimeoutMs?: number,
+ *   cscPath?: string,
+ *   bootstrapSourcePath?: string,
+ *   engineFiles?: Array<{path: string, bytes: Uint8Array}>,
+ *   now?: string|Date|number,
+ * }} [control] 测试/内部覆盖项。
+ * @returns {Promise<object>}
+ */
+export async function exportEnvironmentPack(ctx, options, control = {}) {
+  const startedAt = Date.now();
+  const mode = normalizeExportMode(control.mode ?? EXPORT_MODE_FULL);
+  const profile = resolveProfileInfo(ctx);
+  const dshHome = resolveDshHome();
+  const dshVersion = String(control.dshVersion ?? (await resolveDshVersion(ctx))).trim();
+  if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u.test(dshVersion)) {
+    throw new SyncError(
+      '无法检测当前运行的 DSH 版本，导出已中止。请在 DSH 桌面端内使用本功能。',
+      'DSH_VERSION_UNKNOWN',
+    );
+  }
+  const outputDir = resolveExportDir(control.outputDir ?? options.exportDir, dshHome);
+  await fs.mkdir(outputDir, { recursive: true });
+  const deviceName = detectDeviceName();
+  const raw = await buildLocalSnapshot({
+    profileDir: profile.dir,
+    dshHome,
+    profileName: profile.name,
+    deviceName,
+    dshVersion,
+    syncCredentials: true, // 完整包始终带凭据；脱敏包由脱敏层剔除
+    maxPluginBytes: options.maxPluginBytes,
+  });
+  const prepared = prepareExportArtifacts(raw, {
+    mode,
+    packages: raw.packages,
+    deviceName,
+    dshVersion,
+    profileName: profile.name,
+  });
+  let installerInfo;
+  if (control.skipInstallerLookup === true) {
+    installerInfo = { version: dshVersion, url: '', sha512: '', size: 0, source: 'skipped', verified: false };
+  } else if (control.installerInfo !== undefined) {
+    installerInfo = control.installerInfo;
+  } else {
+    installerInfo = await resolveInstallerInfo(dshVersion, {
+      timeoutMs: Number.isFinite(control.installerTimeoutMs) ? control.installerTimeoutMs : 5000,
+    });
+  }
+  if (!installerInfo || typeof installerInfo !== 'object') {
+    installerInfo = { version: dshVersion, url: '', sha512: '', size: 0, source: 'missing', verified: false };
+  }
+  const warnings = [...prepared.warnings];
+  if (installerInfo.verified !== true) {
+    warnings.push('未从官方稳定清单取得该版本安装包的 SHA-512；目标机将尝试运行时获取官方清单，否则跳过哈希校验');
+  }
+  const { pack, meta } = buildPackMetadata({
+    mode,
+    prepared,
+    dshVersion,
+    profileName: profile.name,
+    deviceName,
+    installer: installerInfo,
+  });
+  const payload = buildPayloadZip({
+    prepared,
+    pack,
+    meta,
+    engineFiles: Array.isArray(control.engineFiles) ? control.engineFiles : readEngineSources(),
+  });
+  const stubBytes = await compileLauncherStub({
+    cscPath: control.cscPath,
+    sourcePath: control.bootstrapSourcePath,
+  });
+  const now = control.now === undefined ? new Date() : new Date(control.now);
+  const baseName = exportFileName(mode, profile.name, Number.isNaN(now.getTime()) ? new Date() : now);
+  let fileName = baseName;
+  let outputPath = path.join(outputDir, fileName);
+  for (let index = 2; existsSync(outputPath) && index < 100; index += 1) {
+    fileName = baseName.replace(/\.exe$/u, `-${index}.exe`);
+    outputPath = path.join(outputDir, fileName);
+  }
+  const written = await writeRestoreExe({ outputPath, stubBytes, payloadBytes: payload.bytes });
+  const redaction = summarizeRedaction(prepared.redaction);
+  const exportedAt = Math.floor(Date.now() / 1000);
+  await patchState(dshHome, {
+    lastError: null,
+    lastErrorAt: null,
+    lastErrorSource: null,
+    lastExport: {
+      mode,
+      path: outputPath,
+      fileName,
+      bytes: written.bytes,
+      dshVersion,
+      snapshotId: prepared.snapshotId,
+      at: exportedAt,
+      redaction,
+    },
+  }).catch(() => {});
+  return {
+    action: 'export',
+    mode,
+    sanitized: mode === EXPORT_MODE_SANITIZED,
+    path: outputPath,
+    fileName,
+    bytes: written.bytes,
+    sha256: written.sha256,
+    payloadSha256: written.payloadSha256,
+    payloadBytes: written.payloadSize,
+    stubBytes: written.stubSize,
+    dshVersion,
+    profileName: profile.name,
+    deviceName: pack.deviceName,
+    packages: prepared.packages,
+    plugins: prepared.packages.length,
+    files: prepared.manifest.fileCount,
+    snapshotId: prepared.snapshotId,
+    installer: {
+      version: pack.installer.version,
+      url: pack.installer.url,
+      verified: pack.installer.verified,
+      source: pack.installer.source,
+    },
+    secretsIncluded: mode === EXPORT_MODE_FULL,
+    redaction,
+    warnings,
+    durationMs: Date.now() - startedAt,
+  };
+}
+
+/**
+ * 在文件管理器里显示最近一次导出的整合包。
+ *
+ * 只打开 state 里记录的最近一次导出文件，不接受任意路径，避免变成任意文件打开通道。
+ *
+ * @param {object} ctx Cordis 上下文。
+ * @param {unknown} expectedPath 浏览器传来的期望路径（可选）；与最近一次导出不一致就拒绝。
+ * @returns {Promise<{revealed: boolean, path: string}>}
+ */
+export async function revealLastExport(ctx, expectedPath) {
+  const dshHome = resolveDshHome();
+  const state = await readState(dshHome);
+  const last = state.lastExport;
+  if (last === null || typeof last !== 'object' || typeof last.path !== 'string' || last.path.length === 0) {
+    throw new SyncError('还没有导出过环境整合包，请先执行导出。', 'EXPORT_NOT_FOUND');
+  }
+  const target = path.resolve(last.path);
+  if (typeof expectedPath === 'string' && expectedPath.trim().length > 0 && path.resolve(expectedPath.trim()) !== target) {
+    throw new SyncError('只能打开最近一次导出的整合包。', 'EXPORT_NOT_FOUND');
+  }
+  if (!(await isFile(target))) {
+    throw new SyncError(`最近一次导出的文件已不存在：${target}`, 'EXPORT_NOT_FOUND');
+  }
+  if (process.platform === 'win32') {
+    const child = spawn('explorer.exe', [`/select,${target}`], { detached: true, stdio: 'ignore' });
+    child.on('error', () => {});
+    child.unref();
+  } else if (process.platform === 'darwin') {
+    const child = spawn('open', ['-R', target], { detached: true, stdio: 'ignore' });
+    child.on('error', () => {});
+    child.unref();
+  } else {
+    const child = spawn('xdg-open', [path.dirname(target)], { detached: true, stdio: 'ignore' });
+    child.on('error', () => {});
+    child.unref();
+  }
+  return { revealed: true, path: target };
+}
+
 // ─── 状态汇总 ────────────────────────────────────────────────
 
 /**
@@ -1173,6 +1478,7 @@ export async function buildStatus(ctx, config, runtime) {
       dshHome,
       profileDir: profile.dir,
       profileName: profile.name,
+      exportDir: resolveExportDir(options.exportDir, dshHome),
     },
     config: {
       provider: options.provider,
@@ -1185,6 +1491,7 @@ export async function buildStatus(ctx, config, runtime) {
       autoSync: options.autoSync,
       syncCredentials: options.syncCredentials,
       passwordConfigured,
+      exportDir: options.exportDir,
     },
     state: {
       lastSyncAt: Number.isFinite(state.lastSyncAt) ? state.lastSyncAt : null,
@@ -1197,6 +1504,17 @@ export async function buildStatus(ctx, config, runtime) {
       lastSkipAt: Number.isFinite(state.lastSkipAt) ? state.lastSkipAt : null,
       lastSkipReason: typeof state.lastSkipReason === 'string' ? state.lastSkipReason : null,
       lastSkipRemoteDevice: typeof state.lastSkipRemoteDevice === 'string' ? state.lastSkipRemoteDevice : null,
+      lastExport:
+        state.lastExport !== null && typeof state.lastExport === 'object' && typeof state.lastExport.path === 'string'
+          ? {
+              mode: state.lastExport.mode === EXPORT_MODE_SANITIZED ? EXPORT_MODE_SANITIZED : EXPORT_MODE_FULL,
+              path: state.lastExport.path,
+              fileName: typeof state.lastExport.fileName === 'string' ? state.lastExport.fileName : '',
+              bytes: Number.isFinite(state.lastExport.bytes) ? state.lastExport.bytes : 0,
+              at: Number.isFinite(state.lastExport.at) ? state.lastExport.at : null,
+              dshVersion: typeof state.lastExport.dshVersion === 'string' ? state.lastExport.dshVersion : '',
+            }
+          : null,
     },
   };
 }
@@ -1247,6 +1565,14 @@ export function createRpcHandler(ctx, config, runtime) {
           return await guard(() => uploadSnapshot(ctx, options));
         case 'download':
           return await guard(() => downloadSnapshot(ctx, options));
+        case 'export':
+          return await guard(() =>
+            exportEnvironmentPack(ctx, options, {
+              mode: payload?.mode ?? EXPORT_MODE_FULL,
+            }),
+          );
+        case 'reveal':
+          return ok(await revealLastExport(ctx, payload?.path));
         default:
           return fail('UNKNOWN_ENDPOINT', `未知的同步端点: ${endpoint}`);
       }

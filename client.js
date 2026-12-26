@@ -117,7 +117,31 @@ window.__ModuleLoader__.load({
       writtenLabel: 'written',
       backupLabel: 'backed up',
       summaryJoin: ': ',
-      summarySeparator: ', '
+      summarySeparator: ', ',
+      exportTitle: 'Environment pack (EXE)',
+      exportHint:
+        'Build a self-extracting EXE. On a machine without DSH it installs DSH first; a version mismatch asks whether to overwrite; when DSH is already installed it keeps DSH and adds the plugins and configuration.',
+      exportFull: 'Export full pack (contains credentials)',
+      exportSanitized: 'Export sanitized pack (safe to share)',
+      exportingFull: 'Exporting full pack…',
+      exportingSanitized: 'Exporting sanitized pack…',
+      exportFullWarning:
+        'Full packs include .credentials.yaml and sensitive configuration. Use them only for yourself and never share them.',
+      exportSanitizedHint:
+        'Sanitized packs remove .credentials.yaml, API keys/tokens and other sensitive fields, emails in configuration files, sensitive files and local paths. Recipients sign in or fill in keys after restoring.',
+      exportDir: 'Pack export directory',
+      exportDirHint:
+        'Leave blank to use $DSH_HOME/webdav-sync/exports. Relative paths resolve under your home directory.',
+      exportDirPlaceholder: 'Leave blank for the default directory',
+      exportReveal: 'Show exported file',
+      exportRevealFailed: 'Could not open the export folder: ',
+      exportFullSuccess: 'Full pack exported (contains credentials; do not share)',
+      exportSanitizedSuccess: 'Sanitized pack exported (safe to share)',
+      exportRedaction: 'sanitized fields',
+      exportRemovedFiles: 'removed files',
+      exportWarnings: 'warnings',
+      exportTargetNote:
+        'A target machine without DSH needs network access to download the official installer (or run with --installer <file>); restoring plugin dependencies also needs access to the npm registry.'
     };
 
     /** 简体中文文案。 */
@@ -202,7 +226,29 @@ window.__ModuleLoader__.load({
       writtenLabel: '已写入',
       backupLabel: '已备份',
       summaryJoin: '：',
-      summarySeparator: '，'
+      summarySeparator: '，',
+      exportTitle: '环境整合包（EXE）',
+      exportHint:
+        '导出自解压 EXE：目标机没装 DSH 时会先安装 DSH；版本不一致会弹窗询问是否覆盖；已安装 DSH 时保留 DSH，只添加插件并写入对应配置。',
+      exportFull: '导出完整整合包（含凭据）',
+      exportSanitized: '导出脱敏整合包（可分享）',
+      exportingFull: '正在导出完整包…',
+      exportingSanitized: '正在导出脱敏包…',
+      exportFullWarning: '完整包含 .credentials.yaml 与敏感配置，只能自己使用，请不要分享给他人。',
+      exportSanitizedHint:
+        '脱敏包会剔除 .credentials.yaml、API 密钥/令牌等敏感字段、配置文件中的邮箱、敏感文件与本机路径；朋友恢复后需自行登录或补填密钥。',
+      exportDir: '整合包导出目录',
+      exportDirHint: '留空使用 $DSH_HOME/webdav-sync/exports；相对路径相对用户主目录。',
+      exportDirPlaceholder: '留空使用默认目录',
+      exportReveal: '在文件夹中显示',
+      exportRevealFailed: '打开导出目录失败：',
+      exportFullSuccess: '完整包已导出（含凭据，请勿分享）',
+      exportSanitizedSuccess: '脱敏包已导出（可分享）',
+      exportRedaction: '脱敏字段',
+      exportRemovedFiles: '剔除文件',
+      exportWarnings: '提示',
+      exportTargetNote:
+        '目标机没有 DSH 时需要联网下载官方安装包（或用 --installer <文件> 指定本地安装包）；恢复插件依赖还需要能访问 npm registry。'
     };
     // #endregion
 
@@ -772,6 +818,107 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 环境整合包（EXE）导出区：导出目录、完整包 / 脱敏包按钮、结果与「在文件夹中显示」。
+     *
+     * 导出不依赖 WebDAV 配置；完整包含凭据，脱敏包可分享。两个按钮都与同步动作互斥
+     * （共用 `state.action` 锁），避免边写配置边打包。
+     */
+    function ExportSection(props) {
+      const { t, state, onExportFull, onExportSanitized, onReveal } = props;
+      const disabled = !state.writable || state.saving || state.action !== null;
+      const message = state.exportMessage;
+      const lastPath =
+        state.lastExportPath ||
+        (state.status && state.status.state && state.status.state.lastExport && state.status.state.lastExport.path) ||
+        '';
+      const headingStyle = { margin: 0, fontSize: '13px', fontWeight: 600 };
+      const noteStyle = { margin: 0, fontSize: '12px', lineHeight: 1.55 };
+      return react_jsx_runtime.jsxs('div', {
+        style: { ...SECTION_STYLE, borderTop: SEPARATOR, display: 'flex', flexDirection: 'column', gap: '8px' },
+        children: [
+          react_jsx_runtime.jsx('p', { style: headingStyle, children: t('exportTitle') }),
+          react_jsx_runtime.jsx('p', {
+            style: { ...noteStyle, color: 'var(--dsw-alias-label-secondary, inherit)' },
+            children: t('exportHint')
+          }),
+          react_jsx_runtime.jsx(P.SettingsValueField, {
+            id: 'webdav-sync-export-dir',
+            label: t('exportDir'),
+            hint: t('exportDirHint'),
+            placeholder: t('exportDirPlaceholder'),
+            overriddenLabel: t('overridden'),
+            resetLabel: t('reset'),
+            invalidLabel: t('invalidNumber'),
+            disabled: !state.writable || state.saving,
+            ...(state.exportDir || { text: '' }),
+            onEdit: (text) => {
+              props.edit('exportDir', text);
+            },
+            onReset: () => {
+              props.resetField('exportDir');
+            }
+          }),
+          react_jsx_runtime.jsx('p', {
+            style: { ...noteStyle, color: COLOR_ERROR },
+            children: t('exportFullWarning')
+          }),
+          react_jsx_runtime.jsx('p', {
+            style: { ...noteStyle, color: 'var(--dsw-alias-label-secondary, inherit)' },
+            children: t('exportSanitizedHint')
+          }),
+          react_jsx_runtime.jsxs('div', {
+            style: BUTTON_ROW_STYLE,
+            children: [
+              react_jsx_runtime.jsx('button', {
+                type: 'button',
+                style: buttonStyle('primary', disabled),
+                disabled,
+                onClick: onExportSanitized,
+                children: state.action === 'exportSanitized' ? t('exportingSanitized') : t('exportSanitized')
+              }),
+              react_jsx_runtime.jsx('button', {
+                type: 'button',
+                style: buttonStyle('secondary', disabled),
+                disabled,
+                onClick: onExportFull,
+                children: state.action === 'exportFull' ? t('exportingFull') : t('exportFull')
+              })
+            ]
+          }),
+          lastPath !== ''
+            ? react_jsx_runtime.jsx('div', {
+                style: BUTTON_ROW_STYLE,
+                children: react_jsx_runtime.jsx('button', {
+                  type: 'button',
+                  style: buttonStyle('secondary', disabled),
+                  disabled,
+                  onClick: onReveal,
+                  children: t('exportReveal')
+                })
+              })
+            : null,
+          message
+            ? react_jsx_runtime.jsx('p', {
+                style: {
+                  margin: 0,
+                  fontSize: '12px',
+                  lineHeight: 1.5,
+                  color: message.tone === 'error' ? COLOR_ERROR : COLOR_SUCCESS,
+                  wordBreak: 'break-all'
+                },
+                role: 'status',
+                children: message.text
+              })
+            : null,
+          react_jsx_runtime.jsx('p', {
+            style: { ...noteStyle, color: 'var(--dsw-alias-label-secondary, inherit)' },
+            children: t('exportTargetNote')
+          })
+        ]
+      });
+    }
+
+    /**
      * 插件页里的 WebDAV 同步卡片。
      *
      * `props.view === 'summary'` 时插件列表只要一句话说明；详情视图渲染整张表单。
@@ -965,6 +1112,17 @@ window.__ModuleLoader__.load({
               ActionSection,
               { t, state, onTest: props.test, onUpload: props.upload, onDownload: props.download },
               'actions'
+            ),
+            react_jsx_runtime.jsx(
+              ExportSection,
+              {
+                t,
+                state,
+                onExportFull: props.exportFull,
+                onExportSanitized: props.exportSanitized,
+                onReveal: props.reveal
+              },
+              'export'
             )
           ]
         })
@@ -991,6 +1149,8 @@ window.__ModuleLoader__.load({
         this.t = t;
         this.action = null;
         this.message = null;
+        this.exportMessage = null;
+        this.lastExportPath = '';
         this.status = null;
         this.statusError = '';
         this.statusSerialized = '';
@@ -1008,7 +1168,8 @@ window.__ModuleLoader__.load({
             P.settingsTextField('remoteRoot'),
             P.settingsTextField('syncProfile'),
             settingsBooleanField('autoSync'),
-            settingsBooleanField('syncCredentials')
+            settingsBooleanField('syncCredentials'),
+            P.settingsTextField('exportDir')
           ],
           [{ field: PASSWORD_FIELD, write: (text) => this.writePassword(text) }]
         );
@@ -1072,11 +1233,14 @@ window.__ModuleLoader__.load({
           syncProfile: this.form.field('syncProfile'),
           autoSync: this.form.field('autoSync'),
           syncCredentials: this.form.field('syncCredentials'),
+          exportDir: this.form.field('exportDir'),
           password: this.form.field(PASSWORD_FIELD),
           passwordConfigured: this.credentials.configured,
           passwordWritable: this.credentials.writable,
           action: this.action,
           message: this.message,
+          exportMessage: this.exportMessage,
+          lastExportPath: this.lastExportPath,
           status: this.status,
           statusError: this.statusError
         };
@@ -1164,8 +1328,8 @@ window.__ModuleLoader__.load({
        *
        * 传输层错误会抛异常，调用方负责兜住。
        */
-      async call(endpoint) {
-        const result = await this.ctx.connection.rpc.call(RPC_CHANNEL, endpoint, {});
+      async call(endpoint, payload) {
+        const result = await this.ctx.connection.rpc.call(RPC_CHANNEL, endpoint, payload || {});
         if (result && result.ok === true) return result.value;
         const text = describeRpcError(result ? result.error : undefined);
         throw new Error(text !== '' ? text : this.t('actionFailed'));
@@ -1241,7 +1405,7 @@ window.__ModuleLoader__.load({
        * @param kind - 用于按钮文案的动作名（test / upload / download）。
        * @param endpoint - RPC 端点名。
        */
-      async runAction(kind, endpoint) {
+      async runAction(kind, endpoint, payload) {
         if (this.action !== null || this.disposed) return;
         this.action = kind;
         this.message = null;
@@ -1252,7 +1416,7 @@ window.__ModuleLoader__.load({
             this.message = { tone: 'error', text: this.t('saveBlocked') };
             return;
           }
-          const value = await this.call(endpoint);
+          const value = await this.call(endpoint, payload);
           this.message = { tone: 'success', text: this.successText(endpoint, value) };
         } catch (error) {
           this.message = { tone: 'error', text: messageOf(error) || this.t('actionFailed') };
@@ -1260,6 +1424,66 @@ window.__ModuleLoader__.load({
           this.action = null;
           this.publish();
           this.pollStatus();
+        }
+      }
+
+      /**
+       * 导出整合包的提示文案：路径 + 大小 + 脱敏计数 + 警告。
+       * @param {'full'|'sanitized'} mode
+       * @param {any} value RPC 返回值
+       * @returns {string}
+       */
+      exportSuccessText(mode, value) {
+        const label = mode === 'sanitized' ? this.t('exportSanitizedSuccess') : this.t('exportFullSuccess');
+        const path = value && typeof value.path === 'string' ? value.path : '';
+        const size = value && typeof value.bytes === 'number' ? formatBytes(value.bytes) : '';
+        const head = `${label}${this.t('summaryJoin')}${path}${size !== '' ? ` (${size})` : ''}`;
+        const redaction =
+          value && value.redaction
+            ? `${this.t('summarySeparator')}${this.t('exportRedaction')} ${value.redaction.fields} ${this.t('exportRemovedFiles')} ${value.redaction.removedFiles}`
+            : '';
+        const warnings =
+          value && Array.isArray(value.warnings) && value.warnings.length > 0
+            ? `${this.t('summarySeparator')}${this.t('exportWarnings')}${this.t('summaryJoin')}${value.warnings.join(this.t('summarySeparator'))}`
+            : '';
+        return `${head}${redaction}${warnings}`;
+      }
+
+      /**
+       * 导出整合包：先保存表单（拿到最新的导出目录），再调用 export RPC。
+       * @param {'full'|'sanitized'} mode
+       */
+      async runExport(mode) {
+        if (this.action !== null || this.disposed) return;
+        const kind = mode === 'sanitized' ? 'exportSanitized' : 'exportFull';
+        this.action = kind;
+        this.exportMessage = null;
+        this.publish();
+        try {
+          const saved = await this.save();
+          if (!saved) {
+            this.exportMessage = { tone: 'error', text: this.t('saveBlocked') };
+            return;
+          }
+          const value = await this.call('export', { mode });
+          if (value && typeof value.path === 'string') this.lastExportPath = value.path;
+          this.exportMessage = { tone: 'success', text: this.exportSuccessText(mode, value) };
+        } catch (error) {
+          this.exportMessage = { tone: 'error', text: messageOf(error) || this.t('actionFailed') };
+        } finally {
+          this.action = null;
+          this.publish();
+          this.pollStatus();
+        }
+      }
+
+      /** 在系统文件管理器里显示最近一次导出的整合包。 */
+      async reveal() {
+        try {
+          await this.call('reveal', this.lastExportPath ? { path: this.lastExportPath } : {});
+        } catch (error) {
+          this.exportMessage = { tone: 'error', text: `${this.t('exportRevealFailed')}${messageOf(error)}` };
+          this.publish();
         }
       }
 
@@ -1273,7 +1497,10 @@ window.__ModuleLoader__.load({
           save: () => this.save(),
           test: () => this.runAction('test', 'test'),
           upload: () => this.runAction('upload', 'upload'),
-          download: () => this.runAction('download', 'download')
+          download: () => this.runAction('download', 'download'),
+          exportFull: () => this.runExport('full'),
+          exportSanitized: () => this.runExport('sanitized'),
+          reveal: () => this.reveal()
         };
       }
 

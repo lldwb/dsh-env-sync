@@ -3,6 +3,51 @@
 本插件的版本号同时出现在 `package.json` 与 `index.js` 的 `PLUGIN_VERSION`（测试会断言两者一致），
 设置页「状态」里显示的版本号来自后者。
 
+## 0.3.0 — 2026-12-26
+
+### 功能改造：导出环境整合包（EXE），支持完整/脱敏两种模式与新机自恢复
+
+- **环境整合包导出**：`exportEnvironmentPack()` / RPC `export` 在设置页「环境整合包（EXE）」区构建单个自解压 EXE
+  （`dsh-env-share-*.exe` 脱敏包 / `dsh-env-full-*.exe` 完整包）。EXE = 现场用 .NET Framework `csc.exe` 编译的
+  C# 引导器 + `payload.zip` + 56 字节校验尾部（payload SHA-256、长度、引导器偏移、magic `DSHENV01`）。
+  `payload.zip` 含 `pack.meta`、`pack.json`、`snapshot/{manifest.json,config.zip,plugins.zip}` 与离线恢复引擎
+  （`engine/{apply,snapshot,zip,restore-core,restore-cli}.mjs`，零 npm 依赖）。引导器源码在
+  `bootstrap/restore-launcher.cs`，不签入二进制；新增配置字段 `exportDir`（留空 = `$DSH_HOME/webdav-sync/exports`）。
+- **脱敏导出**：`lib/sanitize.mjs` + `prepareExportArtifacts()` 在分享包中剔除 `home/.credentials.yaml`、
+  `.env*` / 私钥 / `.npmrc` 等敏感文件；YAML/JSON 敏感字段（password/secret/token/apiKey/authorization 等）替换为
+  `REDACTED`；高置信度令牌（`sk-…`、GitHub/GitLab/npm/AWS/Google/JWT、Bearer、URL 口令、PEM 私钥）与配置类文件
+  中的邮箱、`C:\Users\<用户>` / `/home/<用户>` 路径脱敏；manifest 设备名改为 `Shared Pack`，`_plugins.json` 的
+  `originalDir` 清空，profile `package.json` 的本地插件依赖改为 `link:./plugins/<包名>` 并移除无法归档的本地依赖；
+  锁文件里的用户路径/邮箱一并中性化；脱敏后文件被删光的插件从依赖、bundles 与 `_plugins.json` 一起移除，避免
+  目标机留下悬空 `link:`。依赖映射里的包名（如 `jsonwebtoken`）与 `passwordRef`/`syncCredentials`/`maxTokens`
+  不误伤。完整包保留凭据与原始插件文件（仅移除无法归档的本地依赖）。
+- **EXE 引导器流程**：校验载荷 SHA-256；检测注册表/默认路径的 DSH 与版本；未安装时下载/使用 `--installer`
+  官方安装包静默安装（`/S`）；版本不一致时弹窗三选一（覆盖安装 / 保留现版本继续恢复 / 取消）；版本匹配时
+  不重装；要求 DSH 已退出后用 DSH 自带 Node 运行引擎；恢复成功启动 DSH。支持 `--silent`、`--yes`、`--no`、
+  `--dry-run`、`--installer`、`--dsh-home`、`--workdir`、`--extract`、`--no-launch`、`--skip-process-check`。
+- **离线恢复引擎**：`lib/restore-core.mjs` + `lib/restore-cli.mjs` 校验 pack/manifest/两个 artifact 哈希；
+  复用 `applySnapshot()`（`trustedDependencies` 传空 Map，统一把插件恢复到 `<profile>/plugins/<包名>` 并改写
+  profile 相对依赖，不覆盖来源/目标机原有源码仓库，覆盖前备份到 `webdav-sync/backups/`）；补齐 Desktop
+  profile 所需 `dsh-web-app`/`dsh-desktop-host` bundles 与最小 `cordis.patch.yml`/`pnpm-workspace.yaml`；
+  用 DSH 自带 Node + pnpm 安装 profile 与各插件目录依赖；结果写 `webdav-sync/last-pack-restore.json`。
+- **设置页**：新增导出目录输入框、脱敏/完整导出按钮、脱敏计数结果、成功/错误提示与「在文件夹中显示」
+  （RPC `reveal` 只允许最近一次导出文件）；表单保存后再导出，导出与同步动作共用互斥锁。
+- **测试**：新增 `test/environment-pack.test.mjs`（16 项）覆盖脱敏规则（含完整包反例）、敏感文件剔除、
+  安装包清单解析与回退、便携化 package.json、真实编译 EXE 的解包/决策矩阵（版本匹配、不一致提示、`--yes`/`--no`/
+  `--silent`、未安装）、载荷与 artifact 篡改拒绝、真实 EXE 的已安装匹配导入（脱敏包）、未安装安装后导入（完整包）、
+  版本不一致 `--yes` 覆盖 + `/D=` 与 `--no` 保留、覆盖前备份；同一文件还覆盖 RPC `export`/`reveal`/`status`
+  端点接线；`test/client-slots.test.mjs` 增加导出区渲染与导出 RPC 调用（sanitized/full/reveal）接线用例；
+  另覆盖带空格安装目录下 `dsh.cmd --version` 兜底（修复 `shell:true` 不给路径加引号导致检测为空）、
+  脱敏后空插件移除。
+- **验证**：`node --test "test/**/*.test.mjs"` **108 项通过 / 0 失败**（含真实编译出的 EXE 在
+  临时假 DSH 安装根上跑版本匹配导入、未安装调假安装器、版本不一致 `--yes` 覆盖 + `--no` 保留、
+  脱敏/完整两种模式、载荷与 artifact 篡改拒绝）；devkit 静态门禁 `devkit_lint`、
+  `check-client-bundle`、`check-plugin-locale`、`check-tool-names`、`check-plugin-lint` 全部通过；
+  真实 Loader 回归（devkit web 沙箱 + 真实客户端）：在插件页打开 `webdav-sync` 配置页，点击
+  「导出脱敏整合包（可分享）」与「导出完整整合包（含凭据）」均成功生成 EXE（约 237 KB），界面显示
+  路径、大小、脱敏计数与「在文件夹中显示」；脱敏包含 stable-feed 记录的官方安装包 SHA-512 与
+  `home/.credentials.yaml` 被剔除，载荷通过引导器 `--dry-run` 与 `--extract` 校验。沙箱已销毁。
+
 ## 0.2.0 — 2026-12-18
 
 ### 功能改造：同步 home 级 `cordis.patch.yml`；设置页迁入官方行配置槽位

@@ -1,6 +1,7 @@
 # dsh-webdav-sync
 
-> 通过 WebDAV 在多台设备之间同步 **DeepSeek Harness（DSH）的配置与插件**，**不同步会话**。
+> 通过 WebDAV 在多台设备之间同步 **DeepSeek Harness（DSH）的配置与插件**（**不同步会话**），
+> 并把当前环境导出成可自恢复 / 可脱敏分享的 **环境整合包（EXE）**。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
@@ -8,6 +9,9 @@ DSH 的配置分散在 profile 的 `package.json` / `cordis.patch.yml` / `cordis
 `cordis.patch.yml` / `settings.yaml` 与 `.credentials.yaml`，以及一批 `link:` 的本地插件源码目录里。换一台机器要么手动重配，
 要么整份目录拷来拷去。本插件把这些内容打包成快照上传到 WebDAV，在另一台机器上一键下载恢复；
 会话、附件、缓存、日志、设备身份一律不同步。
+
+换一台电脑时，除了 WebDAV 下载，还可以直接导出单个自解压 EXE：没装 DSH 的机器会先安装 DSH，
+版本不一致会询问是否覆盖，已有 DSH 的机器会把插件与对应配置装进去并启动。
 
 同步协议参考 [CC Switch](https://github.com/farion1231/cc-switch) 的 WebDAV 云同步机制：远端只放
 `manifest.json` + `config.zip` + `plugins.zip`，manifest 记录每个 artifact 的 SHA-256 与整体快照 id；
@@ -35,6 +39,10 @@ DSH 的配置分散在 profile 的 `package.json` / `cordis.patch.yml` / `cordis
 - **多套配置**：「同步配置名」用于在同一 WebDAV 上并存多套快照（例如 `default`、`work`）。
 - **密码不进配置文件**：WebDAV 密码保存在 DSH 凭据库（凭据引用 `DSH_WEBDAV_SYNC_PASSWORD`），
   不写进 `cordis.patch.yml`。
+- **环境整合包（EXE）**：设置页可导出完整包与脱敏分享包。完整包含 `.credentials.yaml`，只供自己恢复；
+  脱敏包剔除凭据、敏感字段、配置文件里的邮箱与本机路径，可分享给朋友。
+- **自恢复引导器**：EXE 在 Windows 10/11 x64 上无需预装 DSH 或 Node 即可运行；自动检测已安装的
+  DSH 与版本，负责安装/覆盖询问、配置与插件恢复、依赖安装，最后启动 DSH。
 
 ## 安装
 
@@ -70,6 +78,7 @@ npm install     # 或 pnpm install
 | 设置页里的地址 / 账号 / 密码引用 / 超时 / 自动同步开关 | 下一次操作或下一个自动同步周期即按新值工作（Host 每次现读配置） |
 | Host 半（`index.js`、`lib/**`、`cordis.patch.yml`） | **重启 DSH 应用**（插件模块被 Loader 缓存）；根 `cordis.patch.yml` 还改了行结构，更必须重启 |
 | 浏览器半（`client.js`） | 桌面版按 **F12** 打开 DevTools，在 Console 执行 `location.reload()`（只重载渲染进程，不中断会话/子代理）；`dsh web` 直接刷新页面 |
+| 环境整合包导出 | 点击导出后立即生成 EXE；修改导出目录字段并保存后，下一次导出即按新目录写入 |
 
 重启会 dispose 正在跑的子代理（那一轮以 aborted/disposed 收场、不产生完成通知），重启前先确认没有在跑的回合。
 
@@ -92,8 +101,9 @@ npm install     # 或 pnpm install
 | `syncCredentials` | `true` | 是否把 `.credentials.yaml`（含 API 密钥）一起同步 |
 | `timeoutMs` | `30000` | HTTP 超时（毫秒，最小 1000） |
 | `maxArtifactBytes` | `67108864`（64 MiB） | 单个 artifact 的下载上限（字节） |
-| `maxPluginBytes` | `20971520`（20 MiB） | 单个插件包的大小上限（字节） |
+| `maxPluginBytes` | `20971520`（20 MiB） | 插件包总大小上限（字节）；WebDAV 同步与整合包导出共用 |
 | `backupKeep` | `5` | 本地下载备份保留份数 |
+| `exportDir` | 空 | 环境整合包导出目录；留空 = `$DSH_HOME/webdav-sync/exports`，`~` 或相对路径相对用户主目录 |
 
 配置步骤：
 
@@ -148,6 +158,111 @@ profile 共享）。启动时的补丁应用顺序是：
   `cordis.patch.yml`、`sessions/` 等）既不采集也不允许远端写回。zip 条目仍经过路径规范化与
   `realpath` 根校验，`..`、绝对路径、junction/symlink 逃逸都会被拒绝。
 
+## 环境整合包（EXE）
+
+设置页底部「环境整合包（EXE）」区提供两个导出动作和一个导出目录输入框（对应配置 `exportDir`）：
+
+| 导出动作 | 文件 | 内容 | 用途 |
+|---|---|---|---|
+| 导出脱敏整合包（可分享） | `dsh-env-share-<时间>-<profile>.exe` | 去掉凭据、敏感字段、配置文件邮箱、本机路径与敏感文件 | 给朋友分享；对方恢复后自行登录 / 填 API 密钥 |
+| 导出完整整合包（含凭据） | `dsh-env-full-<时间>-<profile>.exe` | 含 `.credentials.yaml` 与原始插件文件 | 只给自己迁移 / 快速恢复，**不要分享** |
+
+导出完成后界面显示文件路径、大小与脱敏计数；「在文件夹中显示」会定位到最近一次导出的 EXE。
+导出不需要配置 WebDAV，也不会上传任何内容。
+
+### 引导器在目标机上做什么
+
+EXE 由一个小型 C# 引导器 + `payload.zip` + 校验尾部组成；引导器只依赖 Windows 自带的 .NET Framework 4.x。
+
+1. **校验载荷**：读取自身尾部，校验 `payload.zip` 的 SHA-256；任何字节被篡改都会拒绝运行。
+   载荷内还带有 manifest、`config.zip`、`plugins.zip` 的 SHA-256，恢复引擎会再次校验。
+2. **检测 DSH**：查注册表卸载项与默认安装目录（`%LOCALAPPDATA%\Programs\DeepSeek Harness` 等），
+   读取安装版本；不依赖目标机已有 Node。
+3. **未安装 DSH → 先安装**：下载整合包对应版本的官方桌面端安装包并静默安装（`/S`）。
+   导出时若从官方稳定通道取到了该版本清单，会记录 URL 与 SHA-512 并在目标机校验；
+   否则目标机运行时会再尝试读取官方清单，仍取不到哈希时给出提示后按版本化 URL 下载。
+   安装后重新检测版本，必须等于整合包记录的 DSH 版本。
+4. **版本不一致 → 询问是否覆盖**：弹窗说明已安装版本与整合包版本，提供三个选择：
+   - **是**：覆盖安装为整合包对应版本（静默 `/S`，已有安装目录时带 `/D=<原目录>`），再恢复插件与配置；
+   - **否**：保留现有 DSH 版本，继续恢复插件与配置（可能因版本差异导致部分插件不兼容）；
+   - **取消**：退出，不改任何东西。
+5. **版本匹配的已安装 DSH → 不重装**：直接进入恢复流程。
+6. **恢复前要求 DSH 已退出**：检测到 `DeepSeek Harness` 进程会提示先完全退出（含托盘），避免运行时改 profile；
+   静默模式下直接失败退出，不会强杀用户进程。
+7. **恢复配置与插件**：
+   - 配置写回 `$DSH_HOME`（home 级文件与 `profiles/desktop/`）；被覆盖的文件先备份到
+     `$DSH_HOME/webdav-sync/backups/<时间戳>/`（同时应用 `backupKeep`）。
+   - 整合包里的本地插件统一落到 `<DSH_HOME>/profiles/desktop/plugins/<包名>/`，profile 依赖改写为
+     `link:./plugins/<包名>`；**不会覆盖来源机 / 目标机原有的插件源码目录**。
+   - 用 DSH 自带的 Node + pnpm 在 profile 与每个恢复的插件目录执行 `pnpm install`，把依赖装齐。
+   - 恢复结果写到 `$DSH_HOME/webdav-sync/last-pack-restore.json`（引导器也在解包目录保留一份）。
+8. **启动 DSH**：恢复成功后启动 `DeepSeek Harness.exe`（`--no-launch` 可关闭）。脱敏包会提醒补填密钥。
+
+### 引导器命令行选项
+
+双击即为完整交互流程；自动化 / 排障可加参数：
+
+| 选项 | 作用 |
+|---|---|
+| `--silent` | 无弹窗；版本不一致时默认保留现有 DSH（等价 `--no`），DSH 运行中则失败退出 |
+| `--yes` / `--no` | 版本不一致时直接选择覆盖安装 / 保留现有版本并继续恢复 |
+| `--dry-run` | 只输出 `installed`、`installedVersion`、`action`、`overwrite` 等检测与决策，不下载、不安装、不写 DSH_HOME |
+| `--installer <exe>` | 使用本地官方 DSH 安装包（离线或由管理员预先下载），不联网下载 |
+| `--dsh-home <dir>` | 指定目标 DSH_HOME（默认环境变量 `DSH_HOME` 或 `%USERPROFILE%\.dsh`） |
+| `--workdir <dir>` | 固定解包目录并在结束后保留（默认临时目录，结束后清理） |
+| `--extract <dir>` | 仅校验并解包 payload 到指定目录 |
+| `--node <exe>` | 指定执行恢复引擎的 Node |
+| `--no-launch` | 恢复后不启动 DSH |
+| `--skip-process-check` | 跳过「DSH 正在运行」检测 |
+| `--help` | 显示帮助 |
+
+### 脱敏范围
+
+脱敏导出（`sanitized`）只影响分享包；完整包保持原样（除移除无法归档的本地依赖声明外）。
+
+- **整文件剔除**：
+  - `home/.credentials.yaml`（DSH 凭据库，含 API 密钥与 WebDAV 密码）；
+  - 插件包里的 `.env` / `.env.*`（`.env.example`、`.env.sample`、`.env.template` 保留）、
+    `.credentials*`、`credentials.*`、`secrets.*`、`auth.json`、`cookies.json`、`.npmrc`、`.netrc`、
+    `.git-credentials`、`.pypirc`、`.ssh/` / `.gnupg/` / `.aws/` 目录、`*.pem` / `*.key` / `*.p12` /
+    `*.pfx` / `*.jks` / `*.keystore` / `*.ppk`、`id_rsa*` / `id_ed25519*` 等。
+- **配置字段脱敏**：`cordis.patch.yml` / `cordis.yml` / `settings.yaml` / 插件 JSON 配置中的
+  `password`、`passwd`、`secret`、`token`、`apiKey`、`api_key`、`accessKey`、`privateKey`、
+  `clientSecret`、`authorization`、`credentials`、`cookie` 等字段的值替换为 `REDACTED`；
+  依赖映射里的包名（如 `jsonwebtoken`）与 `passwordRef` / `syncCredentials` / `maxTokens` 不误伤。
+  YAML 敏感键下的整个子块会被替换；`Authorization: Bearer …` 等内联写法同步脱敏。
+- **高置信度令牌**：`sk-…`、`ghp_…` / `github_pat_…`、`glpat-…`、`npm_…`、Slack `xox…`、Google `AIza…`、
+  AWS `AKIA…`/`ASIA…`、HuggingFace `hf_…`、DigitalOcean `dop_v1_…`、JWT、`Bearer <token>`、
+  URL 里的 `user:password@`、PEM 私钥块，在插件源码 / 文档 / 配置中统一替换。
+- **配置类文件里的邮箱与用户路径**：邮箱替换为 `REDACTED_EMAIL`；`C:\Users\<用户名>`、`/home/<用户名>`、
+  `/Users/<用户名>` 替换为 `REDACTED_USER`。
+- **路径与设备中性化**：manifest 设备名改为 `Shared Pack`；`_plugins.json` 的 `originalDir` 清空；
+  profile `package.json` 中的本地插件依赖改写为 `link:./plugins/<包名>`，无法归档的本地依赖与 bundles 条目被移除。
+
+**脱敏边界（如实说明）**：
+
+- 插件源码与文档只做高置信度令牌替换与配置类 JSON/YAML 的字段脱敏；README / 注释里的普通邮箱、
+  自述文字不会改写；二进制文件不扫描内容（敏感文件名仍剔除）。
+- 若插件把秘密塞在非敏感字段名（例如名为 `note` 的字段里放明文口令），导出端无法可靠识别；
+  分享前请自行检查插件源码，或用完整包之外的方式确认。
+- 脱敏包不包含 API 密钥、WebDAV 密码、登录态；朋友恢复后需自行登录并在设置页补填凭据。
+
+### 安装包来源与限制
+
+- **目标机网络**：没有 DSH 的机器需要能访问 `download.deepseek.com` 下载官方安装包
+  （约 313 MB）；离线时用 `--installer <本地安装包>`。恢复插件依赖需要能访问 npm registry
+  （或目标机已有 pnpm store 缓存）。
+- **仅 Windows x64**：EXE 在 Windows 10/11 x64 上构建与运行；其他平台可使用设置页的「从云端下载」
+  或手动迁移。
+- **未签名**：导出的 EXE 由本插件现场编译，没有代码签名证书，Windows SmartScreen 可能提示；
+  请只运行自己或可信来源生成的整合包。
+- **覆盖安装的影响**：覆盖安装会替换 DSH 程序文件；DSH 的用户数据与会话在 `$DSH_HOME`，
+  本插件不删除会话/附件/缓存。是否覆盖由用户在弹窗中决定；拒绝覆盖时保留现有 DSH，但旧版本
+  可能无法加载来自较新版本的插件/配置。
+- **恢复会覆盖同名配置**：目标 profile 的 `package.json`、`cordis.patch.yml`、`cordis.yml`、
+  锁文件与 home 配置会被整合包内容替换（原文件在 `webdav-sync/backups/` 中留备份）。
+- **不打包 DSH 安装器**：EXE 只带配置、插件与恢复引擎，DSH 安装包按需下载或由 `--installer` 指定。
+
 ## 工作原理
 
 远端目录（`{服务器地址}/{远程根目录}/v1/{同步配置名}/`）：
@@ -188,6 +303,9 @@ plugins.zip       # 插件包快照（<包名>/... + _plugins.json 记录原路�
   - 本机 `syncCredentials: false` 时，下载会忽略远端快照里的 `.credentials.yaml`，不会覆盖本地凭据。
 - 上传前会先读远端 `manifest.json`：协议版本不兼容时**拒绝覆盖**并给出提示。
 - 建议使用 WebDAV 的专用应用密码（坚果云等），不要使用主账号密码。
+- **完整整合包包含 `.credentials.yaml` 等明文凭据**，只用于自己恢复；给朋友请使用「导出脱敏整合包」。
+  脱敏包的识别边界见上面「环境整合包（EXE）→ 脱敏边界」，不要把未检查过的第三方插件源码当成绝对安全。
+- 导出的 EXE 未做代码签名；`sha256` 会在导出结果和状态里给出，接收方可自行核对来源。
 
 ## 限制与已知问题
 
@@ -261,11 +379,17 @@ node --check client.js
 dsh-webdav-sync/
 ├── index.js            # Host 半：Config、同步编排、RPC 通道、自动同步
 ├── client.js           # 浏览器半：设置页（手写 ModuleLoader bundle）
+├── bootstrap/
+│   └── restore-launcher.cs # EXE 引导器源码（导出时用 .NET Framework csc.exe 现场编译）
 ├── lib/
 │   ├── zip.mjs         # 确定性 ZIP 读写（store/deflate，CRC32，UTF-8 文件名）
 │   ├── webdav.mjs      # fetch 实现的 WebDAV 客户端（PROPFIND/MKCOL/PUT/GET/HEAD）
 │   ├── snapshot.mjs    # manifest、sha256、snapshotId、zip 打包
-│   └── apply.mjs       # 把快照写回本地（备份、路径遍历防护、原子写）
+│   ├── apply.mjs       # 把快照写回本地（备份、路径遍历防护、原子写）
+│   ├── sanitize.mjs    # 脱敏导出：字段 / 令牌 / 邮箱 / 用户路径 / 敏感文件规则
+│   ├── export.mjs      # 整合包构建：payload、pack.meta、引导器编译、自解压 EXE 拼接与校验
+│   ├── restore-core.mjs # 离线恢复引擎：校验、写回、统一插件目录、pnpm 安装
+│   └── restore-cli.mjs # 恢复引擎命令行入口（打进 payload，由引导器调用）
 ├── cordis.patch.yml    # Loader 补丁：插入本插件的行
 ├── locale/{zh,en}.json # 插件卡片标题/描述
 └── test/               # node --test 用例（含本地 mock WebDAV 的 e2e）

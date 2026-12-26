@@ -1,10 +1,10 @@
 {
   "meta": {
     "title": "WebDAV cloud sync",
-    "description": "Sync DeepSeek Harness configuration and plugins across devices over WebDAV, without sessions."
+    "description": "Sync DSH configuration and plugins over WebDAV and export self-restoring or sanitized environment packs (EXE)."
   },
   "settings": {
     "title": "WebDAV cloud sync",
-    "description": "Sync configuration and plugins across devices over WebDAV, without sessions."
+    "description": "Sync configuration and plugins over WebDAV and export self-restoring or sanitized environment packs (EXE)."
   }
 }

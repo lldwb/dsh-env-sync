@@ -103,7 +103,7 @@ function loadClientModule() {
 }
 
 /** 构造驱动 `apply(ctx)` 的最小 client 上下文并返回观测记录。 */
-function mountClient() {
+function mountClient(options = {}) {
   const loaded = loadClientModule();
   const registrations = [];
   const slotInjects = [];
@@ -112,6 +112,7 @@ function mountClient() {
   const disposers = [];
   const remoteEvents = [];
   const localeRegisters = [];
+  const rpcCalls = [];
   let unsubscribed = 0;
   const scope = {
     getSnapshot: () => ({ value: {} }),
@@ -165,7 +166,11 @@ function mountClient() {
     },
     connection: {
       rpc: {
-        call: async () => ({ ok: false, error: { code: 'TEST', message: 'test' } }),
+        call: async (channel, endpoint, payload) => {
+          rpcCalls.push({ channel, endpoint, payload });
+          if (typeof options.rpcCall === 'function') return options.rpcCall(channel, endpoint, payload);
+          return { ok: false, error: { code: 'TEST', message: 'test' } };
+        },
       },
     },
   };
@@ -180,6 +185,7 @@ function mountClient() {
     disposers,
     remoteEvents,
     localeRegisters,
+    rpcCalls,
     getUnsubscribed: () => unsubscribed,
   };
 }
@@ -225,7 +231,7 @@ test('summary 视图返回一句描述，page 视图渲染完整 SettingsForm �
   });
   const [{ options, component }] = mounted.registrations;
   const face = options.inject();
-  for (const key of ['save', 'test', 'upload', 'download', 'edit', 'resetField', 'discard']) {
+  for (const key of ['save', 'test', 'upload', 'download', 'exportFull', 'exportSanitized', 'reveal', 'edit', 'resetField', 'discard']) {
     assert.equal(typeof face[key], 'function', `注入面缺少 ${key}`);
   }
   assert.equal(typeof face.hooks?.webdavSync?.set, 'function');
@@ -250,9 +256,12 @@ test('summary 视图返回一句描述，page 视图渲染完整 SettingsForm �
     syncProfile: { text: 'default', overridden: false, invalid: false },
     autoSync: { text: 'true', overridden: false, invalid: false },
     syncCredentials: { text: 'true', overridden: false, invalid: false },
+    exportDir: { text: '', overridden: false, invalid: false },
     password: { text: '', overridden: false, invalid: false },
     passwordConfigured: false,
     passwordWritable: true,
+    exportMessage: null,
+    lastExportPath: '',
   };
 
   const summary = component({ view: 'summary', t, useWebdavSync });
@@ -268,9 +277,101 @@ test('summary 视图返回一句描述，page 视图渲染完整 SettingsForm �
   assert.equal(panel.type, 'div');
   assert.ok(Array.isArray(panel.props.children));
 
+  // 环境整合包导出区：两个导出按钮 + 导出目录输入框 + 警告文案（不依赖表单外的状态）。
+  const exportVNode = panel.props.children.find(
+    (child) => child && typeof child === 'object' && child.props && typeof child.props.onExportSanitized === 'function',
+  );
+  assert.ok(exportVNode, 'page 视图应包含环境整合包导出区');
+  assert.equal(typeof exportVNode.props.onExportFull, 'function');
+  assert.equal(typeof exportVNode.props.onReveal, 'function');
+  const exportTree = exportVNode.type(exportVNode.props);
+  const exportChildren = exportTree.props.children;
+  // 按钮在 BUTTON_ROW 的 div 里，递归收集便于断言（不依赖具体层数）。
+  const collectButtons = (nodes) => {
+    const out = [];
+    for (const node of Array.isArray(nodes) ? nodes : [nodes]) {
+      if (!node || typeof node !== 'object') continue;
+      if (node.type === 'button') out.push(node);
+      if (node.props && node.props.children !== undefined) out.push(...collectButtons(node.props.children));
+    }
+    return out;
+  };
+  const buttons = collectButtons(exportChildren);
+  assert.deepEqual(
+    buttons.map((button) => button.props.children),
+    ['T:exportSanitized', 'T:exportFull'],
+  );
+  const dirField = exportChildren.find((child) => child && child.props && child.props.id === 'webdav-sync-export-dir');
+  assert.ok(dirField, '导出区必须包含导出目录输入框');
+  assert.equal(typeof dirField.props.onEdit, 'function');
+  assert.equal(typeof dirField.props.onReset, 'function');
+  const exportTexts = exportChildren
+    .filter((child) => child && child.type === 'p')
+    .map((child) => child.props.children);
+  assert.ok(exportTexts.includes('T:exportHint'));
+  assert.ok(exportTexts.includes('T:exportFullWarning'));
+  assert.ok(exportTexts.includes('T:exportSanitizedHint'));
+  assert.ok(exportTexts.includes('T:exportTargetNote'));
+
   // 释放所有 effect：轮询 timer、订阅与表单控制器都清理。
   for (const dispose of mounted.disposers.splice(0).reverse()) dispose();
   await Promise.resolve();
   assert.equal(mounted.getUnsubscribed(), 1, 'unsubscribe 应被调用');
   assert.equal(mounted.forms[0].disposed, true, 'controller.dispose() 应释放设置表单模型');
+});
+
+test('导出动作：先保存表单再调用 export RPC（sanitized / full），记录路径并可 reveal', async (tCtx) => {
+  const exportedValues = [];
+  const mounted = mountClient({
+    rpcCall: async (_channel, endpoint, payload) => {
+      if (endpoint === 'status') return { ok: true, value: { state: { lastExport: null } } };
+      if (endpoint === 'export') {
+        exportedValues.push(payload);
+        return {
+          ok: true,
+          value: {
+            mode: payload.mode,
+            path: payload.mode === 'sanitized' ? 'E:\\packs\\share.exe' : 'E:\\packs\\full.exe',
+            bytes: 2048,
+            plugins: 2,
+            files: 10,
+            redaction: payload.mode === 'sanitized' ? { fields: 3, removedFiles: 1 } : null,
+            warnings: [],
+          },
+        };
+      }
+      if (endpoint === 'reveal') return { ok: true, value: { revealed: true, path: payload.path } };
+      return { ok: false, error: { code: 'TEST', message: 'test' } };
+    },
+  });
+  tCtx.after(() => {
+    for (const dispose of mounted.disposers.splice(0).reverse()) dispose();
+  });
+  const [{ options }] = mounted.registrations;
+  const face = options.inject();
+
+  await face.exportSanitized();
+  assert.equal(exportedValues.length, 1);
+  assert.equal(JSON.stringify(exportedValues[0]), JSON.stringify({ mode: 'sanitized' }));
+  let snapshot = face.hooks.webdavSync.get();
+  assert.equal(snapshot.action, null);
+  assert.equal(snapshot.lastExportPath, 'E:\\packs\\share.exe');
+  assert.equal(snapshot.exportMessage.tone, 'success');
+  assert.match(snapshot.exportMessage.text, /T:exportSanitizedSuccess/u);
+  assert.match(snapshot.exportMessage.text, /E:\\packs\\share\.exe/u);
+  assert.match(snapshot.exportMessage.text, /T:exportRedaction 3 T:exportRemovedFiles 1/u);
+
+  await face.reveal();
+  const revealCall = mounted.rpcCalls.find((call) => call.endpoint === 'reveal');
+  assert.equal(JSON.stringify(revealCall.payload), JSON.stringify({ path: 'E:\\packs\\share.exe' }));
+
+  await face.exportFull();
+  assert.equal(exportedValues.length, 2);
+  assert.equal(JSON.stringify(exportedValues[1]), JSON.stringify({ mode: 'full' }));
+  snapshot = face.hooks.webdavSync.get();
+  assert.equal(snapshot.lastExportPath, 'E:\\packs\\full.exe');
+  assert.match(snapshot.exportMessage.text, /T:exportFullSuccess/u);
+  assert.match(snapshot.exportMessage.text, /E:\\packs\\full\.exe/u);
+  assert.equal(mounted.rpcCalls.filter((call) => call.endpoint === 'export').length, 2);
+  for (const dispose of mounted.disposers.splice(0).reverse()) dispose();
 });
