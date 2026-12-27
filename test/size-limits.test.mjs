@@ -22,6 +22,7 @@ import {
   PLUGIN_MAX_FILES,
   buildLocalSnapshot,
   effectiveArtifactMaxBytes,
+  effectivePluginMaxFiles,
   effectivePluginMaxBytes,
   resolveOptions,
 } from '../index.js';
@@ -74,23 +75,30 @@ test('新默认上限 128 MiB / 文件 10000；旧默认 20 MiB 与 64 MiB 自�
   const defaults = resolveOptions({}, {});
   assert.equal(defaults.maxPluginBytes, PLUGIN_MAX_BYTES);
   assert.equal(defaults.maxArtifactBytes, ARTIFACT_MAX_BYTES);
+  assert.equal(defaults.maxPluginFiles, PLUGIN_MAX_FILES);
 
   const custom = resolveOptions({}, {
     maxPluginBytes: { get: () => 5 * 1024 * 1024 },
     maxArtifactBytes: { get: () => 7 * 1024 * 1024 },
+    maxPluginFiles: { get: () => 42 },
   });
   assert.equal(custom.maxPluginBytes, 5 * 1024 * 1024, '非旧默认的自定义上限必须保留');
   assert.equal(custom.maxArtifactBytes, 7 * 1024 * 1024);
+  assert.equal(custom.maxPluginFiles, 42);
   assert.equal(effectivePluginMaxBytes(LEGACY_PLUGIN_MAX_BYTES + 1), LEGACY_PLUGIN_MAX_BYTES + 1);
   assert.equal(effectiveArtifactMaxBytes(LEGACY_ARTIFACT_MAX_BYTES + 1), LEGACY_ARTIFACT_MAX_BYTES + 1);
   assert.equal(effectivePluginMaxBytes(0), PLUGIN_MAX_BYTES);
   assert.equal(effectiveArtifactMaxBytes(Number.NaN), ARTIFACT_MAX_BYTES);
+  assert.equal(effectivePluginMaxFiles(42), 42);
+  assert.equal(effectivePluginMaxFiles(0), PLUGIN_MAX_FILES);
+  assert.equal(effectivePluginMaxFiles(1.5), PLUGIN_MAX_FILES);
 });
 
 test('cordis.patch.yml 的默认值与代码常量一致（防漂移）', () => {
   const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
   assert.match(patch, new RegExp(`^\\s*maxArtifactBytes: ${ARTIFACT_MAX_BYTES}$`, 'mu'));
   assert.match(patch, new RegExp(`^\\s*maxPluginBytes: ${PLUGIN_MAX_BYTES}$`, 'mu'));
+  assert.match(patch, new RegExp(`^\\s*maxPluginFiles: ${PLUGIN_MAX_FILES}$`, 'mu'));
 });
 
 test('默认上限允许超过旧 20 MiB 的插件包（21 MiB 真实文件不再触发 PLUGIN_TOO_LARGE）', async (t) => {
@@ -117,7 +125,7 @@ test('超过显式 maxPluginBytes：报错带当前字节数 / 上限字节数�
   );
 });
 
-test('文件数超限：报错区分当前/上限文件数，且不再错误提示调大 maxPluginBytes', async (t) => {
+test('文件数超限：报错区分当前/上限文件数，并指向真正生效的 maxPluginFiles', async (t) => {
   const fx = await makeFixture(t, { indexBytes: 100, fileCount: 2 });
   await assert.rejects(
     buildLocalSnapshot({ ...baseOptions(fx), maxPluginFiles: 1, maxPluginBytes: PLUGIN_MAX_BYTES }),
@@ -125,6 +133,7 @@ test('文件数超限：报错区分当前/上限文件数，且不再错误提�
       assert.equal(error.code, 'PLUGIN_TOO_LARGE');
       assert.match(error.message, /当前 2 个 \/ 上限 1 个/u);
       assert.equal(error.message.includes('maxPluginBytes'), false, '文件数上限不受 maxPluginBytes 控制');
+      assert.match(error.message, /maxPluginFiles/u);
       return true;
     },
   );

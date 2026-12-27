@@ -18,5 +18,6 @@
         timeoutMs: 30000
         maxArtifactBytes: 134217728
         maxPluginBytes: 134217728
+        maxPluginFiles: 10000
         backupKeep: 5
         exportDir: ''

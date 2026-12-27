@@ -102,6 +102,7 @@ npm install     # 或 pnpm install
 | `timeoutMs` | `30000` | HTTP 超时（毫秒，最小 1000） |
 | `maxArtifactBytes` | `134217728`（128 MiB） | 单个 artifact 的下载上限（字节）；旧默认 64 MiB 自动跟随新默认 |
 | `maxPluginBytes` | `134217728`（128 MiB） | 插件包**原始文件**总大小上限（字节）；WebDAV 同步与整合包导出共用；旧默认 20 MiB 自动跟随新默认 |
+| `maxPluginFiles` | `10000` | 插件包文件数上限；与 `maxPluginBytes` 分开配置 |
 | `backupKeep` | `5` | 本地下载备份保留份数 |
 | `exportDir` | 空 | 环境整合包导出目录；留空 = `$DSH_HOME/webdav-sync/exports`，`~` 或相对路径相对用户主目录 |
 
@@ -116,11 +117,12 @@ npm install     # 或 pnpm install
 5. **自动同步**：默认开启。
 6. 依次点「测试连接」→「上传到云端」。换设备时点「从云端下载」，**重启 DSH 后生效**。
 
-插件包上限说明：默认允许 128 MiB 原始文件 / 10,000 个文件（压缩后的 `plugins.zip` 另受
+插件包上限说明：默认允许 128 MiB 原始文件 / 10,000 个文件（`maxPluginFiles` 可配；压缩后的 `plugins.zip` 另受
 `maxArtifactBytes` 下载上限约束），足够覆盖本地源码 + 测试文件的多个插件仓库。旧版本按行
 覆盖写进 profile patch 的旧默认 `maxPluginBytes: 20971520` 与 `maxArtifactBytes: 67108864`
 会被视作遗留默认并自动按 128 MiB 生效；如需更小限额，请在 `cordis.patch.yml` 显式写入其它数值
 （不要写旧默认值）。自动同步在插件加载后约 1.5 秒也会检查一次，失败后重启无需等满轮询间隔。
+设置页「状态」区会显示当前生效的插件包上限；最近一次同步成功或主动跳过时旧的失败提示会被清除。
 
 ## 同步了什么
 
@@ -378,6 +380,8 @@ node --test
 node --check index.js
 node --check client.js
 ```
+
+开发经验与可迁移教训见 [docs/LESSONS.md](docs/LESSONS.md)。
 
 目录结构：
 

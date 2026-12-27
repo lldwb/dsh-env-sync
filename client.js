@@ -91,6 +91,7 @@ window.__ModuleLoader__.load({
       downloadSkippedRemote: ' (remote unchanged)',
       remotePathLabel: 'Remote directory',
       localProfileLabel: 'Local profile',
+      limitsLabel: 'Plugin pack limit',
       statusUnavailable: 'Sync status unavailable',
       passwordWarning: 'No WebDAV password is configured, so upload and download will fail.',
       test: 'Test connection',
@@ -201,6 +202,7 @@ window.__ModuleLoader__.load({
       downloadSkippedRemote: '（远端未变化）',
       remotePathLabel: '远端目录',
       localProfileLabel: '本地配置',
+      limitsLabel: '插件包上限',
       statusUnavailable: '无法读取同步状态',
       passwordWarning: '尚未配置 WebDAV 密码，上传与下载会失败。',
       test: '测试连接',
@@ -729,6 +731,11 @@ window.__ModuleLoader__.load({
         status && status.platform && typeof status.platform.profileName === 'string' && status.platform.profileName !== ''
           ? status.platform.profileName
           : '—';
+      const limits = status && status.limits && typeof status.limits === 'object' ? status.limits : null;
+      const limitsText =
+        limits && Number.isFinite(limits.maxPluginBytes) && Number.isFinite(limits.maxPluginFiles)
+          ? `${formatBytes(limits.maxPluginBytes)} / ${limits.maxPluginFiles} ${t('unitFiles')}`
+          : '';
 
       return react_jsx_runtime.jsxs('div', {
         style: { ...SECTION_STYLE, borderTop: SEPARATOR, display: 'flex', flexDirection: 'column', gap: '2px' },
@@ -747,6 +754,9 @@ window.__ModuleLoader__.load({
           }),
           react_jsx_runtime.jsx(InfoRow, { label: t('remotePathLabel'), value: remotePath }),
           react_jsx_runtime.jsx(InfoRow, { label: t('localProfileLabel'), value: profileName }),
+          limitsText !== ''
+            ? react_jsx_runtime.jsx(InfoRow, { label: t('limitsLabel'), value: limitsText })
+            : null,
           state.passwordConfigured
             ? null
             : react_jsx_runtime.jsx('p', {

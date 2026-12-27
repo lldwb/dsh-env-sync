@@ -3,6 +3,31 @@
 本插件的版本号同时出现在 `package.json` 与 `index.js` 的 `PLUGIN_VERSION`（测试会断言两者一致），
 设置页「状态」里显示的版本号来自后者。
 
+## 1.1.0 — 2026-12-28
+
+### 功能改造：按开发复盘补齐上限可配/可见、旧错误清理与身份契约测试
+
+- **`maxPluginFiles` 成为正式配置**：新增 Config 字段 / `resolveOptions` 解析（默认 10000，非正整数回退默认）/
+  `cordis.patch.yml` 默认值 / README 表格；`buildLocalSnapshot`、上传、下载重建、导出、自动同步五处统一传入；
+  文件数超限报错改为指向真正生效的 `maxPluginFiles`（`maxPluginBytes` 仍只控制字节数）。
+- **上限可见**：`buildStatus()` 新增 `limits: { maxPluginBytes, maxPluginFiles, maxArtifactBytes }`
+  （使用 `resolveOptions` 后的有效值，包含旧默认迁移结果）；设置页状态区新增「插件包上限」行
+  （如 `128 MB / 10000 个文件`），调参或迁移后不必翻 YAML 猜测当前生效值。
+- **清掉过期错误**：新增共享清理片段 `CLEARED_ERROR_STATE` / `CLEARED_SKIP_STATE`；自动同步因
+  `REMOTE_AHEAD` 主动跳过时清 `lastError / lastErrorAt / lastErrorSource`，上传成功时连错误来源一并清，
+  下载成功也清旧错误与 skip 标记。修复真实状态中「20 MiB 失败后下一次同步只是跳过，界面仍红字显示旧错误」。
+- **身份契约测试**：新增 `test/identity-contract.test.mjs`，以 `package.json` 与 `index.js` 导出为源交叉核对
+  `cordis.patch.yml` 行 id/name、client module id / `SETTINGS_NS` / `ROW_CONFIG_KEY` / `RPC_CHANNEL` /
+  密码引用 / 插画键 / 词典命名空间、locale 中英文标题与仓库三件套、上限默认值，并单独锁住兼容面
+  （远端协议 format、凭据引用、数据目录）。防止后续改名再出现只改一半的漂移。
+- **文档**：新增 `docs/LESSONS.md`（开发经验与教训，含真实体量证据、上限/默认值迁移、改名身份契约、
+  外部制品真实 E2E、状态机清旧错误、真实 Loader/Windows 细节与 9 条迁移清单），`files` 收录 `docs/*.md`；
+  README 开发段给出指针。
+- **测试**：`test/size-limits.test.mjs` 扩展 `maxPluginFiles` 默认/自定义/非法值/patch 防漂移/错误字段；
+  `test/e2e.test.mjs` 增加跳过清旧 error、成功清 errorSource、`buildStatus.limits` 断言；全量 `node --test`
+  **118 项通过 / 0 失败**；真实 web 沙箱 UI 验证状态区「插件包上限」行与导出流程。
+- **版本**：1.0.1 → 1.1.0（功能改造档）。
+
 ## 1.0.1 — 2026-12-27
 
 ### 修复：插件包上限默认 20 MiB 过低导致自动同步 / 导出报 `PLUGIN_TOO_LARGE`

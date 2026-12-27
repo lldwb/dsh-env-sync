@@ -130,7 +130,7 @@ export function resolveBaseUrl(options) {
 export const REMOTE_LAYOUT_VERSION = 'v1';
 
 /** 插件版本（与 package.json 对齐，测试会断言）。 */
-export const PLUGIN_VERSION = '1.0.1';
+export const PLUGIN_VERSION = '1.1.0';
 
 /** profile 目录里参与同步的配置文件。 */
 export const PROFILE_CONFIG_FILES = [
@@ -160,6 +160,19 @@ export const CREDENTIALS_FILE = '.credentials.yaml';
 const AUTO_SYNC_DEBOUNCE_MS = 1500;
 const AUTO_SYNC_MAX_WAIT_MS = 10_000;
 const AUTO_SYNC_POLL_MS = 60_000;
+
+/**
+ * 状态清除片段：成功上传/下载或主动跳过（remote ahead）都是「本次同步已经得出结论」，
+ * 必须同时清掉上一次失败留下的 lastError，否则界面会一直显示过期报错（实测：
+ * 20 MiB 上限失败后下一次自动同步已跳过，但状态区仍红字显示旧错误）。
+ */
+const CLEARED_ERROR_STATE = Object.freeze({ lastError: null, lastErrorAt: null, lastErrorSource: null });
+const CLEARED_SKIP_STATE = Object.freeze({
+  lastSkipAt: null,
+  lastSkipReason: null,
+  lastSkipRemoteSnapshotId: null,
+  lastSkipRemoteDevice: null,
+});
 
 /**
  * 插件包收集的默认上限（真实工作区 24 个插件约 24 MiB / 1373 个文件，旧默认 20 MiB 会误伤）。
@@ -216,6 +229,8 @@ export const Config = z.object({
   maxArtifactBytes: z.number().step(1).min(1024).default(ARTIFACT_MAX_BYTES),
   /** 插件包原始总大小上限（字节）；旧默认 20 MiB 自动跟随新默认。 */
   maxPluginBytes: z.number().step(1).min(1024).default(PLUGIN_MAX_BYTES),
+  /** 插件包文件数上限；与 maxPluginBytes 分开配置，报错里提到的字段名必须真的生效。 */
+  maxPluginFiles: z.number().step(1).min(1).default(PLUGIN_MAX_FILES),
   /** 备份保留份数。 */
   backupKeep: z.number().step(1).min(1).default(5),
   /** 环境整合包（EXE）导出目录；留空 = `$DSH_HOME/webdav-sync/exports`。 */
@@ -454,6 +469,18 @@ export function effectivePluginMaxBytes(raw) {
 }
 
 /**
+ * 解析有效的插件包文件数上限；非正整数回退默认 10000。
+ *
+ * @param {unknown} raw 配置值。
+ * @returns {number}
+ */
+export function effectivePluginMaxFiles(raw) {
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) return PLUGIN_MAX_FILES;
+  return value;
+}
+
+/**
  * 解析有效的单个 artifact 下载上限；旧默认 64 MiB 按新默认处理，其它显式自定义值保留。
  *
  * @param {unknown} raw 配置值。
@@ -480,6 +507,7 @@ export function resolveOptions(ctx, config) {
     timeoutMs: Number(readOption(config, 'timeoutMs', 30_000)),
     maxArtifactBytes: effectiveArtifactMaxBytes(readOption(config, 'maxArtifactBytes', ARTIFACT_MAX_BYTES)),
     maxPluginBytes: effectivePluginMaxBytes(readOption(config, 'maxPluginBytes', PLUGIN_MAX_BYTES)),
+    maxPluginFiles: effectivePluginMaxFiles(readOption(config, 'maxPluginFiles', PLUGIN_MAX_FILES)),
     backupKeep: Number(readOption(config, 'backupKeep', 5)),
     exportDir: String(readOption(config, 'exportDir', '')),
   };
@@ -680,7 +708,7 @@ async function walkPluginPackage(root, budget, warnings) {
       }
       if (budget.files >= budget.maxFiles) {
         throw new SyncError(
-          `插件包文件数将超过上限（当前 ${budget.files + 1} 个 / 上限 ${budget.maxFiles} 个），已放弃本次同步；请精简插件目录（如测试或构建产物）`,
+          `插件包文件数将超过上限（当前 ${budget.files + 1} 个 / 上限 ${budget.maxFiles} 个），已放弃本次同步；请精简插件目录或在 cordis.patch.yml 调大 maxPluginFiles`,
           'PLUGIN_TOO_LARGE',
         );
       }
@@ -726,10 +754,7 @@ export async function buildLocalSnapshot(options) {
   const budget = {
     files: 0,
     bytes: 0,
-    maxFiles:
-      Number.isInteger(options.maxPluginFiles) && options.maxPluginFiles > 0
-        ? options.maxPluginFiles
-        : PLUGIN_MAX_FILES,
+    maxFiles: effectivePluginMaxFiles(options.maxPluginFiles),
     maxBytes: Number.isFinite(options.maxPluginBytes) && options.maxPluginBytes > 0 ? options.maxPluginBytes : PLUGIN_MAX_BYTES,
   };
   const localPlugins = await listLocalPluginDirs(profileDir);
@@ -1073,6 +1098,7 @@ export async function uploadSnapshot(ctx, options, control = {}) {
     dshVersion: '',
     syncCredentials: options.syncCredentials,
     maxPluginBytes: options.maxPluginBytes,
+    maxPluginFiles: options.maxPluginFiles,
   });
 
   await webdav.ensureDirectories(dirSegs);
@@ -1112,6 +1138,7 @@ export async function uploadSnapshot(ctx, options, control = {}) {
   if (remoteAhead && !allowOverwriteRemote) {
     const skippedAt = Math.floor(Date.now() / 1000);
     await patchState(dshHome, {
+      ...CLEARED_ERROR_STATE,
       lastSkipAt: skippedAt,
       lastSkipReason: 'REMOTE_AHEAD',
       lastSkipRemoteSnapshotId: remoteManifest.snapshotId,
@@ -1145,12 +1172,8 @@ export async function uploadSnapshot(ctx, options, control = {}) {
     lastLocalSnapshotId: snapshot.snapshotId,
     lastRemoteSnapshotId: snapshot.snapshotId,
     lastRemoteEtag: head?.etag ?? null,
-    lastError: null,
-    lastErrorAt: null,
-    lastSkipAt: null,
-    lastSkipReason: null,
-    lastSkipRemoteSnapshotId: null,
-    lastSkipRemoteDevice: null,
+    ...CLEARED_ERROR_STATE,
+    ...CLEARED_SKIP_STATE,
   }).catch(() => {});
 
   return {
@@ -1249,6 +1272,7 @@ export async function downloadSnapshot(ctx, options) {
       dshVersion: '',
       syncCredentials: options.syncCredentials,
       maxPluginBytes: options.maxPluginBytes,
+      maxPluginFiles: options.maxPluginFiles,
     });
     localSnapshotId = rebuilt.snapshotId;
   } catch (error) {
@@ -1262,8 +1286,8 @@ export async function downloadSnapshot(ctx, options) {
     lastLocalSnapshotId: localSnapshotId,
     lastRemoteSnapshotId: manifest.snapshotId,
     lastRemoteEtag: manifestFile.etag ?? null,
-    lastError: null,
-    lastErrorAt: null,
+    ...CLEARED_ERROR_STATE,
+    ...CLEARED_SKIP_STATE,
   }).catch(() => {});
 
   // 跨机恢复时插件会回退到 profile 内 `plugins/<包名>` 并改写依赖；DSH 还需要一次
@@ -1352,6 +1376,7 @@ export async function exportEnvironmentPack(ctx, options, control = {}) {
     dshVersion,
     syncCredentials: true, // 完整包始终带凭据；脱敏包由脱敏层剔除
     maxPluginBytes: options.maxPluginBytes,
+    maxPluginFiles: options.maxPluginFiles,
   });
   const prepared = prepareExportArtifacts(raw, {
     mode,
@@ -1532,6 +1557,12 @@ export async function buildStatus(ctx, config, runtime) {
       syncCredentials: options.syncCredentials,
       passwordConfigured,
       exportDir: options.exportDir,
+    },
+    // 生效中的收集上限：让设置页能直接看到「当前按什么上限在收集」，动态调参后不必翻 YAML。
+    limits: {
+      maxPluginBytes: options.maxPluginBytes,
+      maxPluginFiles: options.maxPluginFiles,
+      maxArtifactBytes: options.maxArtifactBytes,
     },
     state: {
       lastSyncAt: Number.isFinite(state.lastSyncAt) ? state.lastSyncAt : null,
@@ -1715,6 +1746,7 @@ export function startAutoSync(ctx, config, runtime) {
         dshVersion: '',
         syncCredentials: options.syncCredentials,
         maxPluginBytes: options.maxPluginBytes,
+        maxPluginFiles: options.maxPluginFiles,
       });
       if (snapshot.warnings.length > 0) {
         for (const warning of snapshot.warnings) ctx.logger?.debug?.(`[env-sync] 自动同步: ${warning}`);

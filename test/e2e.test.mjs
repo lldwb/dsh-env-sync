@@ -27,6 +27,9 @@ import { zipRead } from '../lib/zip.mjs';
 
 import {
   HOME_CONFIG_FILES,
+  ARTIFACT_MAX_BYTES,
+  PLUGIN_MAX_BYTES,
+  PLUGIN_MAX_FILES,
   PROFILE_CONFIG_FILES,
   buildLocalSnapshot,
   buildStatus,
@@ -399,6 +402,11 @@ test('buildStatus：状态、平台信息与密码存在性', async () => {
   assert.equal(status.config.passwordConfigured, true);
   assert.equal(status.remotePath, '/dsh-sync/v1/default');
   assert.equal(status.state.lastSuccess, 'download');
+  assert.deepEqual(status.limits, {
+    maxPluginBytes: PLUGIN_MAX_BYTES,
+    maxPluginFiles: PLUGIN_MAX_FILES,
+    maxArtifactBytes: ARTIFACT_MAX_BYTES,
+  }, '状态快照应暴露生效上限，便于界面解释 PLUGIN_TOO_LARGE');
 });
 
 test('RPC handler：信封形状、BUSY 互斥、错误码与 details 对象', async () => {
@@ -791,6 +799,8 @@ test('uploadSnapshot：远端被别的设备更新过时，自动同步跳过、
   entry.bytes = Buffer.from(JSON.stringify(remote), 'utf8');
 
   // 自动同步（allowOverwriteRemote=false）：跳过，绝不覆盖别的设备的数据。
+  // 先把 lastError 置成旧失败（真实状态：20 MiB 失败后，下一次自动同步只是跳过 remote ahead）。
+  await patchState(fixtures.dshHome, { lastError: '旧失败：PLUGIN_TOO_LARGE', lastErrorAt: 1, lastErrorSource: 'auto' });
   const skipped = await uploadSnapshot(fixtures.ctx, fixtures.options, { allowOverwriteRemote: false });
   assert.equal(skipped.skipped, true);
   assert.equal(skipped.reason, 'REMOTE_AHEAD');
@@ -805,13 +815,18 @@ test('uploadSnapshot：远端被别的设备更新过时，自动同步跳过、
   assert.equal(skipState.lastSkipReason, 'REMOTE_AHEAD');
   assert.equal(skipState.lastSkipRemoteDevice, 'OTHER-PC');
   assert.equal(skipState.lastRemoteSnapshotId, first.snapshotId, '跳过不应把远端 id 记成本地版本');
+  assert.equal(skipState.lastError, null, '主动跳过是本次同步的结论，必须清掉上一次失败，否则界面一直显示旧错误');
+  assert.equal(skipState.lastErrorAt, null);
+  assert.equal(skipState.lastErrorSource, null);
 
   // 界面要能拿到跳过原因。
   const status = await buildStatus(fixtures.ctx, fixtures.config, { busy: false });
   assert.equal(status.state.lastSkipReason, 'REMOTE_AHEAD');
   assert.equal(status.state.lastSkipRemoteDevice, 'OTHER-PC');
+  assert.equal(status.state.lastError, null);
 
   // 手动上传（默认）：覆盖，并报告覆盖了谁的版本。
+  await patchState(fixtures.dshHome, { lastError: '旧失败 2', lastErrorAt: 2, lastErrorSource: 'upload' });
   const manual = await uploadSnapshot(fixtures.ctx, fixtures.options);
   assert.equal(manual.action, 'upload');
   assert.equal(manual.overwroteRemote.deviceName, 'OTHER-PC');
@@ -822,4 +837,6 @@ test('uploadSnapshot：远端被别的设备更新过时，自动同步跳过、
   const finalState = await readState(fixtures.dshHome);
   assert.equal(finalState.lastSkipReason, null, '成功上传后应清掉跳过标记');
   assert.equal(finalState.lastRemoteSnapshotId, manual.snapshotId);
+  assert.equal(finalState.lastError, null);
+  assert.equal(finalState.lastErrorSource, null, '成功上传要连错误来源一起清掉');
 });
