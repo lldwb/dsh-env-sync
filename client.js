@@ -1150,7 +1150,8 @@ window.__ModuleLoader__.load({
     class EnvSyncCardController {
       /**
        * @param scope - `env-sync` 设置命名空间已绑定的设置作用域。
-       * @param ctx - 页面插件的上下文（`remote.credentials` 与 `connection.rpc`）。
+       * @param ctx - 页面插件的上下文（属性访问 `ctx.remote.credentials` 与 `ctx.connection.rpc`；
+       *   注入声明使用 rc.1 的关联服务键 `remote:credentials`）。
        * @param t - 本页词典读取器。
        */
       constructor(scope, ctx, t) {
@@ -1528,7 +1529,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 必需的服务（cordis fiber inject）。 */
-    const inject = ['slots', 'locale', 'remote', 'remote.credentials', 'configForms', 'connection'];
+    const inject = ['slots', 'locale', 'remote', 'remote:credentials', 'configForms', 'connection'];
 
     /**
      * 在 Host 提供其命名空间期间挂载设置页。

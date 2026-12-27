@@ -3,6 +3,22 @@
 本插件的版本号同时出现在 `package.json` 与 `index.js` 的 `PLUGIN_VERSION`（测试会断言两者一致），
 设置页「状态」里显示的版本号来自后者。
 
+## 1.1.1 — 2026-12-28
+
+### 适配 DSH 0.4.0-rc.1：客户端关联服务键改为 `remote:credentials`
+
+- `client.js` 的浏览器半 `inject` 数组把旧关联服务键 `remote.credentials` 改为 0.4.0 起的
+  `remote:credentials`（`ctx.remote.credentials` 属性访问写法不变，`describe` / `set`
+  调用逻辑与凭据域行为不变）；同步更新 `test/client-slots.test.mjs` 断言与 `client.js`
+  注释。`docs` / CHANGELOG 中历史 `ctx.remote.credentials` 是属性访问，不改。
+- Host 半复核 rc.1 后无其它破坏面：`apply(ctx, config)` / `Config`、`ctx.settings.configure`、
+  `ctx.get('credentials')`、`webServer.register`（`auth: 'required'` 仍为显式路由级认证，
+  默认也为 required）在 rc.1 均保持；未改 Host 逻辑。
+- 验证：`node --test "test/**/*.test.mjs"` **118 通过 / 0 失败**；rc.1 隔离 web profile
+  中插件包显示 `运行中`、行配置页「配置 环境同步与整合包」可打开并渲染全部字段，
+  `POST /dsh-env-sync/status` 返回 200 且 `version=1.1.1`（Host RPC 路由已注册）。
+- 版本：1.1.0 → 1.1.1（补丁档；`index.js` 的 `PLUGIN_VERSION` 同步）。
+
 ## 1.1.0 — 2026-12-28
 
 ### 功能改造：按开发复盘补齐上限可配/可见、旧错误清理与身份契约测试

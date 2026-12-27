@@ -211,7 +211,7 @@ test('client.js 注册到官方 plugins.row.config 槽位，不残留 plugins.it
   assert.deepEqual(slotInjects, ['plugins.row.config']);
   assert.deepEqual(whileServedCalls, [['env-sync']], '仍在 Host 提供 SETTINGS_NS 期间注册');
   assert.equal(exports.SETTINGS_NS, 'env-sync');
-  assert.deepEqual([...exports.inject], ['slots', 'locale', 'remote', 'remote.credentials', 'configForms', 'connection']);
+  assert.deepEqual([...exports.inject], ['slots', 'locale', 'remote', 'remote:credentials', 'configForms', 'connection']);
   assert.equal(localeRegisters.length, 1);
   assert.equal(localeRegisters[0].ns, 'settings.envSync');
   assert.deepEqual(remoteEvents.map((item) => item.event), ['credentials/reference-updated']);
